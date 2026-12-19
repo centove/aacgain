@@ -928,8 +928,9 @@ static void program_config_element(BitReader *br)
 }
 
 /* table 4.11: fill_element() */
-static int fill_element(BitReader *br)
+static int fill_element(Walk *w)
 {
+    BitReader *br = &w->br;
     unsigned long count = get_bits(br, 4);
 
     if (count == 15)
@@ -939,7 +940,7 @@ static int fill_element(BitReader *br)
         BitReader peek = *br;
         uint32_t extension_type = get_bits(&peek, 4);
         if (extension_type == EXT_SBR_DATA || extension_type == EXT_SBR_DATA_CRC)
-            return AAC_WALK_ERR_SBR;
+            w->gd->sbr = 1;
         skip_bits(br, count * 8);
     }
     return 0;
@@ -957,6 +958,70 @@ int aac_walk_config(AacWalkConfig *cfg, unsigned char object_type,
     cfg->frame_length = frame_length_flag ? 960 : 1024;
     build_trees();
     return 0;
+}
+
+static uint32_t asc_object_type(BitReader *br)
+{
+    uint32_t aot = get_bits(br, 5);
+    if (aot == 31)
+        aot = 32 + get_bits(br, 6);
+    return aot;
+}
+
+static uint32_t asc_sf_index(BitReader *br)
+{
+    static const uint32_t rates[12] =
+    {
+        96000, 88200, 64000, 48000, 44100, 32000,
+        24000, 22050, 16000, 12000, 11025, 8000
+    };
+    uint32_t index = get_bits(br, 4);
+
+    if (index == 15)
+    {
+        /* explicit frequency: accept it only if it is a standard one */
+        uint32_t rate = get_bits(br, 24);
+        for (index = 0; index < 12; index++)
+        {
+            if (rates[index] == rate)
+                break;
+        }
+        if (index == 12)
+            index = 15;
+    }
+    return index;
+}
+
+int aac_walk_config_asc(AacWalkConfig *cfg, const unsigned char *asc,
+                        unsigned long asc_size, unsigned char *object_type)
+{
+    BitReader br;
+    uint32_t aot, sf_index, frame_length_flag;
+
+    br.buf = asc;
+    br.size_bits = asc_size * 8;
+    br.pos = 0;
+    br.overrun = 0;
+
+    aot = asc_object_type(&br);
+    sf_index = asc_sf_index(&br);
+    get_bits(&br, 4); /* channelConfiguration */
+    if (aot == 5 || aot == 29)
+    {
+        /* explicit hierarchical SBR signalling: the extension's sampling
+        ** rate, then the core coder's object type */
+        asc_sf_index(&br);
+        aot = asc_object_type(&br);
+    }
+    frame_length_flag = get_bits(&br, 1); /* GASpecificConfig */
+    if (br.overrun)
+        return AAC_WALK_ERR_END_OF_DATA;
+
+    *object_type = (unsigned char)aot;
+    if (aot > 255)
+        return AAC_WALK_ERR_OBJECT_TYPE;
+    return aac_walk_config(cfg, (unsigned char)aot, (unsigned char)sf_index,
+                           (unsigned char)frame_length_flag);
 }
 
 /* table 4.3: raw_data_block() */
@@ -1016,7 +1081,7 @@ int aac_walk_frame(GainDataPtr gd, const AacWalkConfig *cfg,
             program_config_element(br);
             break;
         case ID_FIL:
-            err = fill_element(br);
+            err = fill_element(&w);
             break;
         }
         if (err)

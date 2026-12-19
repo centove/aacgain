@@ -48,16 +48,24 @@ extern "C"
 #define AAC_WALK_ERR_GAIN_CONTROL  1   /* gain control data (SSR only) */
 #define AAC_WALK_ERR_OBJECT_TYPE   100 /* audio object type not supported */
 #define AAC_WALK_ERR_SAMPLE_RATE   101 /* sampling frequency index not supported */
-#define AAC_WALK_ERR_SBR           102 /* SBR (HE-AAC) data found in the stream */
 
 /* Set up cfg from the values of the AudioSpecificConfig.
 ** Returns 0, AAC_WALK_ERR_OBJECT_TYPE or AAC_WALK_ERR_SAMPLE_RATE. */
 int aac_walk_config(AacWalkConfig *cfg, unsigned char object_type,
                     unsigned char sf_index, unsigned char frame_length_flag);
 
+/* Set up cfg from an AudioSpecificConfig (ISO/IEC 14496-3 1.6.2.1), using
+** the core coder's object type and sampling rate when SBR is signalled.
+** Sets *object_type to the core object type, for messages. Returns 0,
+** AAC_WALK_ERR_OBJECT_TYPE, AAC_WALK_ERR_SAMPLE_RATE or
+** AAC_WALK_ERR_END_OF_DATA. */
+int aac_walk_config_asc(AacWalkConfig *cfg, const unsigned char *asc,
+                        unsigned long asc_size, unsigned char *object_type);
+
 /* Walk one access unit (one MP4 sample) and append a GainFixup to gd's list
 ** for every channel stream with a non-zero global_gain, tagged with
-** gd->sampleId. Also updates gd->min_gain and gd->max_gain.
+** gd->sampleId. Also updates gd->min_gain and gd->max_gain, and sets
+** gd->sbr if the access unit carries SBR (HE-AAC) data.
 ** Returns 0 or one of the AAC_WALK_ERR_ codes. On
 ** AAC_WALK_ERR_SCALEFACTOR the whole access unit is still walked. */
 int aac_walk_frame(GainDataPtr gd, const AacWalkConfig *cfg,

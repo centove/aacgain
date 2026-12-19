@@ -33,8 +33,9 @@ USAGE NOTES
    WITH AACGAIN, RESULTING IN CORRUPTED MUSIC FILES THAT CANNOT BE RESTORED
    TO THEIR ORIGINAL STATE. I AM NOT RESPONSIBLE FOR DAMAGED FILES.
 2. AACGain supports files in the mp4/Quicktime file format. These files
-   usually have a file extension of .mp4, .m4a, or m4v. Raw AAC files,
-   files encoded with HE-AAC/SBR, or Apple Lossless files are not supported.
+   usually have a file extension of .mp4, .m4a, or m4v. Raw AAC files
+   and Apple Lossless files are not supported. Files encoded with
+   HE-AAC/SBR can be analyzed and tagged, but their gain cannot be changed.
 3. DRM'ed files purchased from the iTunes music store are not supported. You
    may convert these to .m4a format by burning them to a CD-ROM and importing
    them back into iTunes, or by using one of the underground methods to
@@ -87,8 +88,9 @@ a) Uses the faad2 library installed on the system instead of a patched
    copy of faad2, so aacgain builds against current faad2 releases
    (2.11, and 2.12 over FAAD3). global_gain fields are now found by
    aacgain's own bitstream parser (aac_walk.c).
-b) HE-AAC files whose SBR data is not signalled in the header are now
-   refused too, instead of being processed as plain AAC.
+b) HE-AAC (SBR) files can now be analyzed and tagged (/s r). Gain
+   changes on them are still refused, including on files whose SBR data
+   is not signalled in the header, which were processed as plain AAC.
 c) Fixed a crash when an mp4 file could not be opened.
 
 WHAT'S NEW IN VERSION 2.0
@@ -224,8 +226,8 @@ FFmpeg's copy of the standard's tables by tools/gen_huffman_tables.py.
 (aacgain 2.0 and earlier did this with patched copies of faad2's
 syntax.c and decoder.c, which tied it to faad2's internals.)
 
-HE-AAC files are refused, whether SBR is signalled in the header or only
-found in the stream: the SBR high band carries its own absolute energy
+Gain changes on HE-AAC files are refused, whether SBR is signalled in the
+header or only found in the stream: the SBR high band carries its own absolute energy
 levels, so changing global_gain alone would change the low band only.
 
 mp4v2 is used to apply any gain changes needed. It does this as follows: 
