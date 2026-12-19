@@ -32,6 +32,9 @@ typedef struct GainFixup
     unsigned char bit_offset;
     unsigned char channel; //0=>left or mono, 1=>right
     unsigned char orig_gain;
+    //smallest and largest spectral scalefactor in the frame (global_gain included).
+    //All scalefactors move with global_gain and must stay within 0..255.
+    unsigned char sf_min, sf_max;
 } GainFixup, *GainFixupPtr;
 
 typedef struct GainData

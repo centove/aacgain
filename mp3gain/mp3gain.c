@@ -891,8 +891,8 @@ int changeGain(char *filename AACGAIN_ARG(AACGainHandle aacH), int leftgainchang
                                 if (gain != 0) {
                                     if ((int)(gain) + gainchange[ch] > 255)
                                         gain = 255;
-                                    else if ((int)gain + gainchange[ch] < 0)
-                                        gain = 0;
+                                    else if ((int)gain + gainchange[ch] < 1)
+                                        gain = 1; /* 0 is silence and is never changed again */
                                     else
                                         gain += (unsigned char)(gainchange[ch]);
                                 }
@@ -928,8 +928,8 @@ int changeGain(char *filename AACGAIN_ARG(AACGainHandle aacH), int leftgainchang
                             if (gain != 0) {
                                 if ((int)(gain) + gainchange[ch] > 255)
                                     gain = 255;
-                                else if ((int)gain + gainchange[ch] < 0)
-                                    gain = 0;
+                                else if ((int)gain + gainchange[ch] < 1)
+                                    gain = 1; /* 0 is silence and is never changed again */
                                 else
                                     gain += (unsigned char)(gainchange[ch]);
                             }
@@ -1175,7 +1175,7 @@ void changeGainAndTag(char *filename AACGAIN_ARG(AACGainHandle aacH), int leftga
 							tag->haveMinMaxGain = 0;
 						}
 					} else {
-						tag->minGain = tag->minGain == 0 ? 0 : curMin < 0 ? 0 : curMin > 255 ? 255 : curMin;
+						tag->minGain = tag->minGain == 0 ? 0 : curMin < 1 ? 1 : curMin > 255 ? 255 : curMin;
 						tag->maxGain = curMax < 0 ? 0 : curMax > 255 ? 255 : curMax;
 					}
 				}
@@ -1190,7 +1190,7 @@ void changeGainAndTag(char *filename AACGAIN_ARG(AACGainHandle aacH), int leftga
 							tag->haveAlbumMinMaxGain = 0;
 						}
 					} else {
-						tag->albumMinGain = tag->albumMinGain == 0 ? 0 : curMin < 0 ? 0 : curMin > 255 ? 255 : curMin;
+						tag->albumMinGain = tag->albumMinGain == 0 ? 0 : curMin < 1 ? 1 : curMin > 255 ? 255 : curMin;
 						tag->albumMaxGain = curMax < 0 ? 0 : curMax > 255 ? 255 : curMax;
 					}
 				}
@@ -1257,8 +1257,9 @@ void wrapExplanation() {
     fprintf(stderr,"\n");
     fprintf(stderr,"So now the default behavior of mp3gain is to _not_ wrap gain changes.\n");
     fprintf(stderr,"In other words,\n");
-    fprintf(stderr,"1) If the gain change would make a frame's global gain drop below 0,\n");
-    fprintf(stderr,"   then the global gain is set to 0.\n");
+    fprintf(stderr,"1) If the gain change would make a frame's global gain drop below 1,\n");
+    fprintf(stderr,"   then the global gain is set to 1. A global gain of 0 means silence,\n");
+    fprintf(stderr,"   so a frame that reached 0 could never be raised again.\n");
     fprintf(stderr,"2) If the gain change would make a frame's global gain grow above 255,\n");
     fprintf(stderr,"   then the global gain is set to 255.\n");
     fprintf(stderr,"3) If a frame's global gain field is already 0, it is not changed, even if\n");
@@ -1267,8 +1268,8 @@ void wrapExplanation() {
     fprintf(stderr,"To use the original \"wrapping\" behavior, use the \"%cw\" switch.\n",SWITCH_CHAR);
 #ifdef AACGAIN
     fprintf(stderr,"\n");
-    fprintf(stderr,"The \"%cw\" switch is not supported for AAC files. An attempt to wrap\n",SWITCH_CHAR);
-    fprintf(stderr,"an AAC file is treated as an error, and the file will not be modified.\n");
+    fprintf(stderr,"The \"%cw\" switch is not supported for AAC files. AAC files always\n",SWITCH_CHAR);
+    fprintf(stderr,"use the non-wrapping behavior described above.\n");
 #endif
     exit(0);
 
@@ -2405,7 +2406,18 @@ int main(int argc, char **argv) {
 								fclose(inf);
 							inf = NULL;
 							goAhead = !0;
-							
+
+                            /* auto-clip first, so that a track that already clips is lowered
+                               even when the suggested change is 0, and a change clipped down
+                               to 0 still gets its tags written below */
+                            if (autoClip) {
+                                int intMaxNoClipGain = (int)(floor(4.0 * log10(32767.0 / maxsample) / log10(2.0)));
+                                if (intGainChange > intMaxNoClipGain) {
+                                    fprintf(stdout,"Applying auto-clipped mp3 gain change of %d to %s\n(Original suggested gain was %d)\n",intMaxNoClipGain,argv[mainloop],intGainChange);
+                                    intGainChange = intMaxNoClipGain;
+                                }
+                            }
+
 							if (intGainChange == 0) {
 								fprintf(stdout,"No changes to %s are necessary\n",argv[mainloop]);
 								if (!skipTag && tagInfo[mainloop].dirty) {
@@ -2414,13 +2426,7 @@ int main(int argc, char **argv) {
 								}
 							}
 							else {
-                                if (autoClip) {
-                                    int intMaxNoClipGain = (int)(floor(4.0 * log10(32767.0 / maxsample) / log10(2.0)));
-                                    if (intGainChange > intMaxNoClipGain) {
-                                        fprintf(stdout,"Applying auto-clipped mp3 gain change of %d to %s\n(Original suggested gain was %d)\n",intMaxNoClipGain,argv[mainloop],intGainChange);
-                                        intGainChange = intMaxNoClipGain;
-                                    }
-                                } else if (!ignoreClipWarning) {
+                                if (!autoClip && !ignoreClipWarning) {
                                     if (maxsample * (Float_t)(pow(2.0,(double)(intGainChange)/4.0)) > 32767.0) {
                                         if (queryUserForClipping(argv[mainloop],intGainChange)) {
     									    fprintf(stdout,"Applying mp3 gain change of %d to %s...\n",intGainChange,argv[mainloop]);
