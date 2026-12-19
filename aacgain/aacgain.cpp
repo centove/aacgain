@@ -640,27 +640,22 @@ int aac_open(char *mp4_file_name, int use_temp, int preserve_timestamp, int trac
         return 1;
     }
 
+    unsigned char object_type = 0;
+    int walk_rc = aac_walk_config_asc(&gd->walk_cfg, buffer, buffer_size, &object_type);
+    memset(&mp4ASC, 0, sizeof(mp4ASC));
     if (NeAACDecAudioSpecificConfig(buffer, buffer_size, &mp4ASC) < 0)
-    {
-        free(buffer);
-        fprintf(stderr, "Error: file format not recognized.\n");
-        gd->abort = 1;
-        aac_close(gd);
-        return 1;
-    }
+        walk_rc = AAC_WALK_ERR_END_OF_DATA;
     free(buffer);
 
     //HE-AAC files can be analyzed, but not adjusted: see aac_modify_gain
     if (mp4ASC.sbr_present_flag == 1)
         gd->sbr = 1;
 
-    int walk_rc = aac_walk_config(&gd->walk_cfg, mp4ASC.objectTypeIndex,
-        mp4ASC.samplingFrequencyIndex, mp4ASC.frameLengthFlag);
     if (walk_rc)
     {
         if (walk_rc == AAC_WALK_ERR_OBJECT_TYPE)
             fprintf(stderr, "Error: AAC object type %d is not supported; only AAC LC, Main and LTP are.\n",
-                mp4ASC.objectTypeIndex);
+                object_type);
         else
             fprintf(stderr, "Error: file format not recognized.\n");
         gd->abort = 1;
