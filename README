@@ -182,7 +182,7 @@ libtool, which are used to build the bundled faad2 and mp4v2 libraries:
     git submodule update --init --recursive
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --parallel
-    python3 tests/test.py build/aacgain/aacgain
+    for t in tests/test*.py; do python3 "$t" build/aacgain/aacgain; done
 
 The binary is build/aacgain/aacgain. GitHub Actions runs the same steps,
 plus an AddressSanitizer build, on pushes to master and on pull requests.

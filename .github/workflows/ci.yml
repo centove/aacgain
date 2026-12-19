@@ -44,4 +44,9 @@ jobs:
       - name: Test
         env:
           ASAN_OPTIONS: detect_leaks=1
-        run: python3 tests/test.py build/aacgain/aacgain
+        run: |
+          for t in tests/test*.py; do
+            echo "::group::$t"
+            python3 "$t" build/aacgain/aacgain
+            echo "::endgroup::"
+          done
