@@ -23,8 +23,9 @@
 ** A minimal AAC bitstream walker. It parses each raw_data_block() of an
 ** AAC Main, LC or LTP access unit only as far as it needs to, to find the
 ** position of every global_gain field and the range of the scalefactors
-** that move with it. It does not decode audio: aacgain uses libfaad's
-** public API for that.
+** that move with it, and the SBR envelopes of HE-AAC files, which it can
+** re-encode for a gain change. It does not decode audio: aacgain uses
+** libfaad's public API for that.
 */
 
 #include "aacgaini.h"
@@ -48,6 +49,7 @@ extern "C"
 #define AAC_WALK_ERR_GAIN_CONTROL  1   /* gain control data (SSR only) */
 #define AAC_WALK_ERR_OBJECT_TYPE   100 /* audio object type not supported */
 #define AAC_WALK_ERR_SAMPLE_RATE   101 /* sampling frequency index not supported */
+#define AAC_WALK_ERR_SBR           102 /* SBR data that could not be rewritten */
 
 /* Set up cfg from the values of the AudioSpecificConfig.
 ** Returns 0, AAC_WALK_ERR_OBJECT_TYPE or AAC_WALK_ERR_SAMPLE_RATE. */
@@ -70,6 +72,22 @@ int aac_walk_config_asc(AacWalkConfig *cfg, const unsigned char *asc,
 ** AAC_WALK_ERR_SCALEFACTOR the whole access unit is still walked. */
 int aac_walk_frame(GainDataPtr gd, const AacWalkConfig *cfg,
                    const unsigned char *buffer, unsigned long buffer_size);
+
+/* Walk one access unit again, in order, and apply a gain change of change
+** 1.5 dB steps to it in place: every non-zero global_gain, and the SBR
+** envelopes, which are re-encoded within their fill elements. The caller
+** keeps change within the frame's limits; it must be even when the unit
+** has 3 dB envelopes. Call aac_walk_reset_sbr() before the first unit.
+** Returns 0, AAC_WALK_ERR_SBR if the SBR data could not be rewritten, or
+** another AAC_WALK_ERR_ code. */
+int aac_walk_rewrite(GainDataPtr gd, const AacWalkConfig *cfg,
+                     unsigned char *buffer, unsigned long buffer_size, int change);
+
+/* Forget the SBR state before walking the access units again. */
+void aac_walk_reset_sbr(GainDataPtr gd);
+
+/* Free the fixup lists and SBR state that aac_walk_frame built up. */
+void aac_walk_free(GainDataPtr gd);
 
 #ifdef __cplusplus
 }

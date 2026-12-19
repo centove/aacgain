@@ -64,6 +64,12 @@ typedef struct GainData
     int analyze, use_temp, open_for_write;
     unsigned long sampleId;
     GainFixupPtr GainHead, GainTail;
+    unsigned long sbr_units;  //access units with SBR data
+    unsigned long sbr_coarse; //of those, units with 3 dB envelopes
+    unsigned long sbr_bad;    //access units whose SBR data could not be parsed
+    unsigned long sbr_squeezed; //rewritten units with energies moved up to 2 steps to fit
+    unsigned long sbr_relaxed; //rewritten units whose high band moved less than the gain
+    struct AacSbrState *sbr_state;
     decode_t peak;
     unsigned char min_gain, max_gain;
 } GainData, *GainDataPtr;
