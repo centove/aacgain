@@ -145,6 +145,7 @@ static MP4FileHandle mp4_open_ro(GainDataPtr gd, char *mp4_file_name)
 		if (!gd->itmfList)
 		{
 			MP4Close(fh, MP4_CLOSE_DO_NOT_COMPUTE_BITRATE);
+			gd->mp4File = NULL;
 			return NULL;
 		}
 	}
@@ -545,6 +546,8 @@ int aac_open(char *mp4_file_name, int use_temp, int preserve_timestamp, int trac
     gd->gain_read = 0;
     gd->peak = 0;
     gd->hDecoder = NULL;
+    gd->mp4File = NULL;
+    gd->itmfList = NULL;
     gd->abort = 0;
     gd->preserve_timestamp = pt;
     gd->GainHead = NULL;
