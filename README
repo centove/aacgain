@@ -174,6 +174,19 @@ d) Uses portable versions of all library functions, and has been
    successfully compiled under Linux. Thanks to Prakash Punnoor
    for his help with this.
 
+BUILDING
+
+aacgain builds with CMake. On Linux you also need autoconf, automake and
+libtool, which are used to build the bundled faad2 and mp4v2 libraries:
+
+    git submodule update --init --recursive
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+    cmake --build build --parallel
+    for t in tests/test*.py; do python3 "$t" build/aacgain/aacgain; done
+
+The binary is build/aacgain/aacgain. GitHub Actions runs the same steps,
+plus an AddressSanitizer build, on pushes to master and on pull requests.
+
 HOW AACGAIN WORKS
 
 mp4v2 is used to parse the mp4/QuickTime file format, to
