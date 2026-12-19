@@ -25,7 +25,7 @@ def run(binary, args):
             stderr.decode(sys.getdefaultencoding(), 'replace'))
 
 
-def check_album_gain(binary, src_path, expected, extra_args=()):
+def check_album_gain(binary, src_path, expected, extra_args=(), tolerance=0.0):
     # Work on a copy: analysis can write ReplayGain tags back to the file.
     work_dir = tempfile.mkdtemp()
     try:
@@ -40,7 +40,7 @@ def check_album_gain(binary, src_path, expected, extra_args=()):
         print(stderr)
         raise Exception("{0} test failed (exit code {1})".format(os.path.basename(path), rc))
     db_change = match.groups(1)[0]
-    if db_change != expected:
+    if abs(float(db_change) - float(expected)) > tolerance:
         raise Exception("{0} test returned invalid dB change: {1}".format(
             os.path.basename(path), db_change))
 
@@ -82,11 +82,13 @@ def main():
     binary = sys.argv[1]
 
     # The test files carry stored ReplayGain tags. The first pass reads them;
-    # the second (/s r) ignores them and runs the analysis.
+    # the second (/s r) ignores them and runs the analysis. The m4a is decoded
+    # by the system's faad2, whose output differs slightly between versions,
+    # so its analysis gets a small tolerance.
     check_album_gain(binary, MP3_PATH, "5.580000")
     check_album_gain(binary, M4A_PATH, "5.390000")
     check_album_gain(binary, MP3_PATH, "5.580000", ['/s', 'r'])
-    check_album_gain(binary, M4A_PATH, "5.390000", ['/s', 'r'])
+    check_album_gain(binary, M4A_PATH, "5.390000", ['/s', 'r'], tolerance=0.05)
 
     check_truncated_m4a(binary)
 

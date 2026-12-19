@@ -39,6 +39,7 @@
 #include "neaacdec.h"
 #include "aacgain.h"
 #include "aacgaini.h"
+#include "aac_walk.h"
 #include "mp4v2/mp4v2.h"
 #include "MP4MetaFile.h"
 
@@ -61,7 +62,7 @@
     theGainData->peak = max(s, theGainData->peak);\
 }
 
-GainDataPtr theGainData;
+static GainDataPtr theGainData;
 
 //replay_gain tags
 static char *RGTags[num_rg_tags] = 
@@ -145,6 +146,7 @@ static MP4FileHandle mp4_open_ro(GainDataPtr gd, char *mp4_file_name)
 		if (!gd->itmfList)
 		{
 			MP4Close(fh, MP4_CLOSE_DO_NOT_COMPUTE_BITRATE);
+			gd->mp4File = NULL;
 			return NULL;
 		}
 	}
@@ -285,7 +287,7 @@ static int parse_mp4_file(GainDataPtr gd, ProgressCallback report_progress, int 
         buffer = NULL;
         buffer_size = 0;
 
-        //set sampleId for use by syntax.c
+        //set sampleId for use by aac_walk_frame
         gd->sampleId = sampleId;
 
         if (!MP4ReadSample(mp4File, gd->track, sampleId, (uint8_t**)(&buffer), (uint32_t*)(&buffer_size)))
@@ -296,11 +298,18 @@ static int parse_mp4_file(GainDataPtr gd, ProgressCallback report_progress, int 
             return 1;
         }
 
-        sample_buffer = aacgainDecode(hDecoder, &frameInfo, buffer, buffer_size);
-        if (gd->analyze && (frameInfo.error == 0) && (frameInfo.samples > 0))
+        //find every global_gain in the access unit
+        int walk_error = aac_walk_frame(gd, &gd->walk_cfg, buffer, buffer_size);
 
+        //decode it for analysis. A frame with a scalefactor out of range is
+        //still passed to the decoder, which keeps its state across frames.
+        frameInfo.error = 0;
+        frameInfo.samples = 0;
+        if (gd->analyze && (!walk_error || walk_error == AAC_WALK_ERR_SCALEFACTOR))
         {
-            aac_analyze(sample_buffer, frameInfo.samples/gd->channels, gd->channels, compute_gain);
+            sample_buffer = NeAACDecDecode(hDecoder, &frameInfo, buffer, buffer_size);
+            if ((frameInfo.error == 0) && (frameInfo.samples > 0))
+                aac_analyze(sample_buffer, frameInfo.samples/gd->channels, gd->channels, compute_gain);
         }
 
         if (buffer) free(buffer);
@@ -312,14 +321,21 @@ static int parse_mp4_file(GainDataPtr gd, ProgressCallback report_progress, int 
             report_progress(percent, fileStats.st_size);
         }
 
-		//ignore error 4 (scalefactor out of range) which seems to happen on some tracks
-		//other errors are fatal
-        if ((frameInfo.error > 0) && (frameInfo.error!=4))
+        //ignore error 4 (scalefactor out of range) which seems to happen on some tracks,
+        //and whatever the decoder says about such a frame; other errors are fatal
+        int error = walk_error ? walk_error : frameInfo.error;
+        if (error == AAC_WALK_ERR_SBR)
+        {
+            fprintf(stderr, "Error: HE_AAC/SBR files are not supported.\n");
+            gd->abort = 1;
+            return error;
+        }
+        if ((error > 0) && (error != AAC_WALK_ERR_SCALEFACTOR))
         {
             fprintf(stderr, "Error: invalid file format %s, code=%d\n",
-                gd->mp4file_name, frameInfo.error);
+                gd->mp4file_name, error);
             gd->abort = 1;
-            return frameInfo.error;
+            return error;
         }
     }
 
@@ -545,6 +561,8 @@ int aac_open(char *mp4_file_name, int use_temp, int preserve_timestamp, int trac
     gd->gain_read = 0;
     gd->peak = 0;
     gd->hDecoder = NULL;
+    gd->mp4File = NULL;
+    gd->itmfList = NULL;
     gd->abort = 0;
     gd->preserve_timestamp = pt;
     gd->GainHead = NULL;
@@ -626,18 +644,37 @@ int aac_open(char *mp4_file_name, int use_temp, int preserve_timestamp, int trac
         return 1;
     }
 
-    if (NeAACDecAudioSpecificConfig(buffer, buffer_size, &mp4ASC) >= 0)
+    if (NeAACDecAudioSpecificConfig(buffer, buffer_size, &mp4ASC) < 0)
     {
-        if (mp4ASC.sbr_present_flag == 1)
-        {
-            free(buffer);
-            fprintf(stderr, "Error: HE_AAC/SBR files are not supported.\n");
-            gd->abort = 1;
-            aac_close(gd);
-            return 1;
-        }
+        free(buffer);
+        fprintf(stderr, "Error: file format not recognized.\n");
+        gd->abort = 1;
+        aac_close(gd);
+        return 1;
     }
     free(buffer);
+
+    if (mp4ASC.sbr_present_flag == 1)
+    {
+        fprintf(stderr, "Error: HE_AAC/SBR files are not supported.\n");
+        gd->abort = 1;
+        aac_close(gd);
+        return 1;
+    }
+
+    int walk_rc = aac_walk_config(&gd->walk_cfg, mp4ASC.objectTypeIndex,
+        mp4ASC.samplingFrequencyIndex, mp4ASC.frameLengthFlag);
+    if (walk_rc)
+    {
+        if (walk_rc == AAC_WALK_ERR_OBJECT_TYPE)
+            fprintf(stderr, "Error: AAC object type %d is not supported; only AAC LC, Main and LTP are.\n",
+                mp4ASC.objectTypeIndex);
+        else
+            fprintf(stderr, "Error: file format not recognized.\n");
+        gd->abort = 1;
+        aac_close(gd);
+        return 1;
+    }
 
     *gh = gd;
     return 0;
