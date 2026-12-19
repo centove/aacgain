@@ -2646,8 +2646,8 @@ int main(int argc, char **argv) {
 		}
 #ifdef AACGAIN
         //close any open aac files
-        if (aacInfo[mainloop])
-            aac_close(aacInfo[mainloop]);
+        if (aacInfo[mainloop] && aac_close(aacInfo[mainloop]) != 0)
+            gSuccess = 0;
 #endif
 	}
 	free(fileTags);

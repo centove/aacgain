@@ -273,8 +273,9 @@ static int parse_mp4_file(GainDataPtr gd, ProgressCallback report_progress, int 
     numSamples = MP4GetTrackNumberOfSamples(mp4File, gd->track);
 	if (!numSamples)
 	{
-        fprintf(stderr, "Error: No samples found. Reading from MP4 file failed. \n");
-        NeAACDecClose(hDecoder);
+        fprintf(stderr, "Error: No samples found. Reading from MP4 file failed.\n");
+        //the decoder is closed by aac_close
+        gd->abort = 1;
         return 1;
     }
 	
@@ -289,8 +290,9 @@ static int parse_mp4_file(GainDataPtr gd, ProgressCallback report_progress, int 
 
         if (!MP4ReadSample(mp4File, gd->track, sampleId, (uint8_t**)(&buffer), (uint32_t*)(&buffer_size)))
 		{
-            fprintf(stderr, "Error: Reading sample from MP4 file failed. \n");
-            NeAACDecClose(hDecoder);
+            fprintf(stderr, "Error: Reading sample from MP4 file failed.\n");
+            //the decoder is closed by aac_close
+            gd->abort = 1;
             return 1;
         }
 
@@ -347,19 +349,36 @@ static void prepare_to_write(GainDataPtr gd)
 		}
 
 		//copy the original file to the temp file
-		static const uint32_t blockSize = 4096;
+		static const size_t blockSize = 4096;
 		uint8_t *buffer = new uint8_t[blockSize];
+		int copyFailed = 0;
 		for (;;)
 		{
-			int bytesRead = fread(buffer, 1, blockSize, inFile);
-			if (bytesRead)
-				fwrite(buffer, 1, bytesRead, tmpFile);
-			if (bytesRead < blockSize)
+			size_t bytesRead = fread(buffer, 1, blockSize, inFile);
+			if (bytesRead && (fwrite(buffer, 1, bytesRead, tmpFile) != bytesRead))
+			{
+				copyFailed = 1;
 				break;
+			}
+			if (bytesRead < blockSize)
+			{
+				if (ferror(inFile))
+					copyFailed = 1;
+				break;
+			}
 		}
 		fclose(inFile);
-		fclose(tmpFile);
-		delete buffer;
+		if (fclose(tmpFile) != 0)
+			copyFailed = 1;
+		delete [] buffer;
+		if (copyFailed)
+		{
+			//the original file has not been touched; just remove the partial copy
+			fprintf(stderr, "Error: unable to copy %s to temporary file %s. The file was not modified.\n",
+				gd->mp4file_name, gd->temp_name);
+			remove(gd->temp_name);
+			exit(1);
+		}
 		mp4_open_rw(gd, gd->temp_name);
 	}
     gd->open_for_write = 1;
@@ -386,6 +405,12 @@ static void set_tag(GainDataPtr gd, rg_tag_e tag, char *value)
 	MP4ItmfItem *item = find_metadata(gd, tag);
 	MP4ItmfData *data = NULL;
 	bool found;
+	if (item && item->dataList.size == 0)
+	{
+		//malformed tag with no data; remove it and write a fresh one
+		MP4ItmfRemoveItem(gd->mp4File, item);
+		item = NULL;
+	}
 	if (item)
 	{
 		found = TRUE;
@@ -496,9 +521,9 @@ int aac_open(char *mp4_file_name, int use_temp, int preserve_timestamp, int trac
         return 0;
     }
 
-    fread(header, 1, 8, mp4_file);
+    size_t headerRead = fread(header, 1, 8, mp4_file);
     fclose(mp4_file);
-    if (header[4] != 'f' || header[5] != 't' || header[6] != 'y' || header[7] != 'p')
+    if (headerRead < 8 || header[4] != 'f' || header[5] != 't' || header[6] != 'y' || header[7] != 'p')
     {
         //no error - use this to tell if a file is mp3 or mp4
         return 0;
@@ -537,7 +562,8 @@ int aac_open(char *mp4_file_name, int use_temp, int preserve_timestamp, int trac
         if (num_audio_tracks == 0)
         {
             fprintf(stderr, "Error: File must contain at least one audio track.\n");
-			gd->abort = 1;
+            gd->abort = 1;
+            aac_close(gd);
             return 1;
         }
 
@@ -553,6 +579,7 @@ int aac_open(char *mp4_file_name, int use_temp, int preserve_timestamp, int trac
         {
             fprintf(stderr, "Error: Audio track index %d is not found in file.\n", track_index);
             gd->abort = 1;
+            aac_close(gd);
             return 1;
         }
 
@@ -561,6 +588,7 @@ int aac_open(char *mp4_file_name, int use_temp, int preserve_timestamp, int trac
 		{
 			fprintf(stderr, "Error: Apple Lossless files are not supported.\n");
 			gd->abort = 1;
+            aac_close(gd);
             return 1;
 		}
 
@@ -725,7 +753,7 @@ int aac_get_tag_float(AACGainHandle gh, rg_tag_e tag, rg_t *value)
 {
     GainDataPtr gd = (GainDataPtr)gh;
     MP4ItmfItem *item = find_metadata(gd, tag);
-    if (item)
+    if (item && item->dataList.size > 0 && item->dataList.elements[0].value)
     {
 		MP4ItmfData *data = &item->dataList.elements[0];
 
@@ -758,7 +786,7 @@ int aac_get_tag_int_2(AACGainHandle gh, rg_tag_e tag, int *p1, int *p2)
 {
     GainDataPtr gd = (GainDataPtr)gh;
     MP4ItmfItem *item = find_metadata(gd, tag);
-	if (item)
+	if (item && item->dataList.size > 0 && item->dataList.elements[0].value)
     {
 		MP4ItmfData *data = &item->dataList.elements[0];
 
@@ -803,6 +831,7 @@ int aac_close(AACGainHandle gh)
     if (gd->hDecoder)
     {
         NeAACDecClose(gd->hDecoder);
+        gd->hDecoder = NULL;
     }
 
     //delete the gain change linked list if present
@@ -828,22 +857,32 @@ int aac_close(AACGainHandle gh)
             //use MP4Optimize to undo the wasted space created by MP4File::Modify
             //send optimize output to a temp file "just in case"
             if(MP4Optimize(gd->temp_name, temp_name)){
-                //rename the temp file back to original name
-                int rc = remove(gd->mp4file_name);
+                //move the optimized file over the original
+#ifdef WIN32
+                //rename() on Windows does not replace an existing file
+                rc = remove(gd->mp4file_name);
                 if (rc == 0)
                     rc = rename(temp_name, gd->mp4file_name);
+#else
+                //rename() replaces the original atomically, so it is never lost
+                rc = rename(temp_name, gd->mp4file_name);
+#endif
                 if (rc)
-                    fprintf(stderr, "Error: attempt to create file %s failed. Your output file is named %s",
+                {
+                    fprintf(stderr, "Error: attempt to create file %s failed. Your output file is named %s\n",
                         gd->mp4file_name, temp_name);
+                    rc = 1;
+                }
             }
             else{
                 //Optimize failed, keep the originals and remove temp files.
                 //The unoptimized temp file does not play in the app I tried it with, so you will not want it anyway.
-                fprintf(stderr, "Error: attempt to optimize file %s failed. The file was not modified.", gd->mp4file_name);
+                fprintf(stderr, "Error: attempt to optimize file %s failed. The file was not modified.\n", gd->mp4file_name);
                 remove(temp_name); //Probably does not exist, but no harm in trying to remove it.
+                rc = 1;
             }
-            free((void*)temp_name);
         }
+        free((void*)temp_name);
         remove(gd->temp_name);
         free((void*)gd->temp_name);
     }
