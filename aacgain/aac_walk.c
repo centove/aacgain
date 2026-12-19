@@ -933,7 +933,7 @@ static int fill_element(BitReader *br)
     unsigned long count = get_bits(br, 4);
 
     if (count == 15)
-        count += get_bits(br, 8) - 1;
+        count = 14 + get_bits(br, 8); /* 15 + esc_count - 1 */
     if (count > 0)
     {
         BitReader peek = *br;
