@@ -65,3 +65,19 @@ void MP4MetaFile::ModifySampleByte(MP4TrackId trackId, MP4SampleId sampleId, uin
 
     SetPosition(origPosition);
 }
+
+bool MP4MetaFile::ReplaceSample(MP4TrackId trackId, MP4SampleId sampleId,
+                                const uint8_t *data, uint32_t size)
+{
+    ProtectWriteOperation("MP4MetaFile::ReplaceSample", __LINE__, __FUNCTION__);
+
+    MyMP4Track *track = static_cast<MyMP4Track *>(m_pTracks[FindTrackIndex(trackId)]);
+    if (track->GetSampleSize(sampleId) != size)
+        return false;
+
+    uint64_t origPosition = GetPosition();
+    SetPosition(track->GetSampleFileOffset(sampleId));
+    WriteBytes((uint8_t *)data, size);
+    SetPosition(origPosition);
+    return true;
+}

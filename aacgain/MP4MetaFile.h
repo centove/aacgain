@@ -30,6 +30,9 @@ class MP4MetaFile : public mp4v2::impl::MP4File
 public:
     void ModifySampleByte(MP4TrackId trackId, MP4SampleId sampleId, uint8_t byte,
                           uint32_t byteOffset, uint8_t bitOffset);
+    //overwrite a whole sample with data of the same size
+    bool ReplaceSample(MP4TrackId trackId, MP4SampleId sampleId,
+                       const uint8_t *data, uint32_t size);
 };
 
 #endif //__MP4_META_FILE_H__

@@ -270,7 +270,7 @@ static int parse_mp4_file(GainDataPtr gd, ProgressCallback report_progress, int 
     int percent, old_percent = -1;
 
     theGainData = gd;
-    gd->GainHead = gd->GainTail = NULL;
+    aac_walk_free(gd);
     frameInfo.error = 0;
     numSamples = MP4GetTrackNumberOfSamples(mp4File, gd->track);
 	if (!numSamples)
@@ -561,7 +561,9 @@ int aac_open(char *mp4_file_name, int use_temp, int preserve_timestamp, int trac
     gd->abort = 0;
     gd->sbr = 0;
     gd->preserve_timestamp = pt;
-    gd->GainHead = NULL;
+    gd->GainHead = gd->GainTail = NULL;
+    gd->sbr_units = gd->sbr_coarse = gd->sbr_bad = gd->sbr_squeezed = gd->sbr_relaxed = 0;
+    gd->sbr_state = NULL;
 
     gd->mp4file_name = strdup(mp4_file_name);
     gd->temp_name = NULL;
@@ -728,6 +730,125 @@ int aac_compute_peak(AACGainHandle gh, rg_t *peak, unsigned char *min_gain,
     return rc;
 }
 
+//round a change toward zero to an even number of 1.5 dB steps
+static int round_even(int change)
+{
+    return (change >= 0) ? (change & ~1) : -((-change) & ~1);
+}
+
+//Apply a gain change to an HE-AAC file: walk every access unit again and
+//rewrite its global_gain fields and SBR envelopes in place.
+static int modify_gain_sbr(GainDataPtr gd, int left, int right)
+{
+    if (left != right)
+    {
+        fprintf(stderr, "Error: individual channel adjustments are not supported on\n"
+            "HE-AAC (SBR) files.\n");
+        gd->abort = 1;
+        return 1;
+    }
+    if (gd->sbr_bad)
+    {
+        fprintf(stderr, "Error: %lu frame(s) of %s have SBR data aacgain cannot read;\n"
+            "the gain was not changed.\n", gd->sbr_bad, gd->mp4file_name);
+        gd->abort = 1;
+        return 1;
+    }
+
+    int change = left;
+    //3 dB envelopes can only move in steps of 3 dB
+    if (gd->sbr_coarse && (change & 1))
+    {
+        int rounded = round_even(change);
+        fprintf(stderr, "Warning: HE-AAC gain changes are made in 3 dB steps; using %+.1f dB\n"
+            "instead of %+.1f dB for %s.\n", rounded * 1.5, change * 1.5, gd->mp4file_name);
+        change = rounded;
+    }
+    if (change == 0)
+        return 0;
+
+    prepare_to_write(gd);
+    MP4MetaFile *mf = (MP4MetaFile *)gd->mp4File;
+    unsigned long numSamples = MP4GetTrackNumberOfSamples(gd->mp4File, gd->track);
+    unsigned long clamped = 0;
+    GainFixupPtr gf = gd->GainHead;
+
+    aac_walk_reset_sbr(gd);
+    for (unsigned long sampleId = 1; sampleId <= numSamples; sampleId++)
+    {
+        //the change this frame can take: every scalefactor must stay within
+        //0..255 and global_gain at 1 or more
+        int lowest = -255, highest = 255;
+        for (; gf && gf->sampleId < sampleId; gf = gf->next)
+            ;
+        for (; gf && gf->sampleId == sampleId; gf = gf->next)
+        {
+            int lo = -(int)gf->sf_min;
+            if (lo < 1 - (int)gf->orig_gain)
+                lo = 1 - (int)gf->orig_gain;
+            if (lo > lowest)
+                lowest = lo;
+            if (255 - (int)gf->sf_max < highest)
+                highest = 255 - (int)gf->sf_max;
+        }
+        int frame_change = change;
+        if (frame_change < lowest)
+            frame_change = lowest;
+        if (frame_change > highest)
+            frame_change = highest;
+        if (gd->sbr_coarse)
+            frame_change = round_even(frame_change);
+        if (frame_change != change)
+            clamped++;
+
+        unsigned char *buffer = NULL;
+        unsigned int buffer_size = 0;
+        if (!MP4ReadSample(gd->mp4File, gd->track, sampleId, (uint8_t **)&buffer, (uint32_t *)&buffer_size))
+        {
+            fprintf(stderr, "Error: Reading sample from MP4 file failed.\n");
+            gd->abort = 1;
+            return 1;
+        }
+        gd->sampleId = sampleId;
+        int err = aac_walk_rewrite(gd, &gd->walk_cfg, buffer, buffer_size, frame_change);
+        if (err && err != AAC_WALK_ERR_SCALEFACTOR)
+        {
+            free(buffer);
+            if (err == AAC_WALK_ERR_SBR)
+                fprintf(stderr, "Error: the SBR data of frame %lu of %s cannot be rewritten for\n"
+                    "this gain change; the file was not changed.\n", sampleId, gd->mp4file_name);
+            else
+                fprintf(stderr, "Error: invalid file format %s, code=%d\n", gd->mp4file_name, err);
+            gd->abort = 1;
+            return 1;
+        }
+        bool ok = mf->ReplaceSample(gd->track, sampleId, buffer, buffer_size);
+        free(buffer);
+        if (!ok)
+        {
+            fprintf(stderr, "Error: unable to write frame %lu of %s.\n", sampleId, gd->mp4file_name);
+            gd->abort = 1;
+            return 1;
+        }
+    }
+
+    aac_walk_free(gd);
+    gd->gain_read = 0;
+    if (gd->sbr_squeezed || gd->sbr_relaxed)
+    {
+        fprintf(stderr, "Warning: the high band of %lu frame(s) of %s was changed by up to 3 dB\n"
+            "more or less than the gain, to fit the frame's SBR data in place.\n",
+            gd->sbr_squeezed + gd->sbr_relaxed, gd->mp4file_name);
+    }
+
+    if (clamped)
+    {
+        fprintf(stderr, "Warning: the gain change was limited in %lu frame(s) of %s to keep\n"
+            "them valid; undo will not restore those frames exactly.\n", clamped, gd->mp4file_name);
+    }
+    return 0;
+}
+
 int aac_modify_gain(AACGainHandle gh, int left, int right,
                     ProgressCallback reportProgress)
 {
@@ -754,20 +875,15 @@ int aac_modify_gain(AACGainHandle gh, int left, int right,
         }
     }
 
-    //SBR rebuilds the high band from absolute energy levels, so changing
-    //global_gain alone would only change the low band
+    //SBR rebuilds the high band from absolute energy levels, which must
+    //move with global_gain
     if (gd->sbr)
-    {
-        fprintf(stderr, "Error: gain changes on HE-AAC (SBR) files are not supported;\n"
-            "%s can only be analyzed and tagged.\n", gd->mp4file_name);
-        gd->abort = 1;
-        return 1;
-    }
+        return modify_gain_sbr(gd, left, right);
 
-	//gains that would leave 1..255 are clamped by make_gain_adjustments
-	prepare_to_write(gd);
+    //gains that would leave 1..255 are clamped by make_gain_adjustments
+    prepare_to_write(gd);
 
-	make_gain_adjustments(gd, left, right);
+    make_gain_adjustments(gd, left, right);
 
     return rc;
 }
@@ -870,13 +986,8 @@ int aac_close(AACGainHandle gh)
         gd->hDecoder = NULL;
     }
 
-    //delete the gain change linked list if present
-    while (gd->GainHead)
-    {
-        GainFixupPtr next = gd->GainHead->next;
-        free(gd->GainHead);
-        gd->GainHead = next;
-    }
+    //delete the gain change lists and SBR state if present
+    aac_walk_free(gd);
 
     if (gd->mp4File)
     {

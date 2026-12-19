@@ -1,12 +1,14 @@
 #!/usr/bin/env python
-"""HE-AAC (SBR) files can be analyzed and tagged, but gain changes are
-refused because SBR rebuilds the high band from absolute energies.
-he_aac.m4a is 2 s of pink noise and a tone, encoded by FDK AAC as HE-AAC
-at 48 kbit/s."""
+"""Gain changes on HE-AAC (SBR) files. he_aac.m4a is 2 s of pink noise and
+a tone, encoded by FDK AAC as HE-AAC at 48 kbit/s.
 
-import hashlib
+aacgain re-analyzes the file with libfaad, which decodes the SBR high band,
+so a gain change that left the high band behind would show up as a track
+gain that moved by less than the change."""
+
 import os
 import os.path
+import re
 import shutil
 import subprocess
 import sys
@@ -16,20 +18,25 @@ DIR_PATH = os.path.dirname(os.path.realpath(__file__))
 M4A_PATH = os.path.join(DIR_PATH, 'he_aac.m4a')
 
 
-def run(binary, args):
+def run(binary, args, expect_ok=True):
     proc = subprocess.Popen([binary] + args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     stdout, stderr = proc.communicate()
     stdout = stdout.decode(sys.getdefaultencoding(), 'replace')
     stderr = stderr.decode(sys.getdefaultencoding(), 'replace')
-    if 'Sanitizer' in stderr:
+    if 'Sanitizer' in stderr or (expect_ok and proc.returncode != 0):
+        print(stdout)
         print(stderr)
-        raise Exception("aacgain {0}: sanitizer error".format(' '.join(args)))
+        raise Exception("aacgain {0} failed (exit code {1})".format(' '.join(args), proc.returncode))
     return proc.returncode, stdout, stderr
 
 
-def sha256(path):
-    with open(path, 'rb') as f:
-        return hashlib.sha256(f.read()).hexdigest()
+def track_gain(binary, path):
+    _, stdout, _ = run(binary, ['/q', '/s', 's', path])
+    m = re.search(r'Recommended "Track" dB change: (-?[0-9.]+)', stdout)
+    if not m:
+        print(stdout)
+        raise Exception("no track gain for " + path)
+    return float(m.group(1))
 
 
 def main():
@@ -40,27 +47,49 @@ def main():
     work_dir = tempfile.mkdtemp()
     try:
         path = os.path.join(work_dir, 'he.m4a')
-
-        # analysis and tagging work
         shutil.copyfile(M4A_PATH, path)
-        rc, stdout, stderr = run(binary, ['/q', '/s', 'r', path])
-        if rc != 0 or 'Recommended "Track"' not in stdout:
-            print(stdout, stderr)
-            raise Exception("HE-AAC analysis failed (exit code {0})".format(rc))
-        rc, stdout, stderr = run(binary, ['/q', '/s', 'c', path])
-        if rc != 0 or 'Recommended "Track"' not in stdout:
-            print(stdout, stderr)
-            raise Exception("no stored ReplayGain tags after /s r")
+        orig = track_gain(binary, path)
 
-        # gain changes are refused and leave the file untouched
-        for args in (['/g', '2'], ['/r'], ['/a'], ['/l', '0', '2']):
+        # whole-file changes move the low and high bands together
+        for steps in (-4, 6, -2):
             shutil.copyfile(M4A_PATH, path)
-            rc, stdout, stderr = run(binary, ['/q', '/s', 's'] + args + [path])
-            if rc == 0 or 'HE-AAC' not in stderr:
-                print(stdout, stderr)
-                raise Exception("gain change {0} was not refused".format(' '.join(args)))
-            if sha256(path) != sha256(M4A_PATH):
-                raise Exception("refused gain change {0} modified the file".format(' '.join(args)))
+            run(binary, ['/q', '/s', 's', '/g', str(steps), path])
+            moved = orig - track_gain(binary, path)
+            if abs(moved - steps * 1.5) > 0.1:
+                raise Exception("/g {0} moved the track gain by {1:.2f} dB".format(steps, moved))
+
+        # odd steps round toward zero to 3 dB steps, with a warning
+        shutil.copyfile(M4A_PATH, path)
+        _, _, stderr = run(binary, ['/q', '/s', 's', '/g', '3', path])
+        if '3 dB steps' not in stderr:
+            print(stderr)
+            raise Exception("no warning for an odd number of steps")
+        moved = orig - track_gain(binary, path)
+        if abs(moved - 3.0) > 0.1:
+            raise Exception("/g 3 moved the track gain by {0:.2f} dB, not 3.0".format(moved))
+
+        # /r applies the track gain, and undo restores the original
+        shutil.copyfile(M4A_PATH, path)
+        run(binary, ['/q', '/r', path])
+        after = track_gain(binary, path)
+        if abs(after) > 1.6:
+            raise Exception("after /r the track gain is still {0:.2f} dB".format(after))
+        run(binary, ['/q', '/u', path])
+        undone = track_gain(binary, path)
+        if abs(undone - orig) > 0.01:
+            raise Exception("undo left the track gain at {0:.2f} dB, not {1:.2f}".format(undone, orig))
+
+        # per-channel changes are refused and leave the file untouched
+        shutil.copyfile(M4A_PATH, path)
+        with open(path, 'rb') as f:
+            before = f.read()
+        rc, stdout, stderr = run(binary, ['/q', '/s', 's', '/l', '0', '2', path], expect_ok=False)
+        if rc == 0 or 'HE-AAC' not in stderr:
+            print(stdout, stderr)
+            raise Exception("/l was not refused")
+        with open(path, 'rb') as f:
+            if f.read() != before:
+                raise Exception("refused /l modified the file")
     finally:
         shutil.rmtree(work_dir)
 

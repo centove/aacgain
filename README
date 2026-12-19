@@ -34,8 +34,9 @@ USAGE NOTES
    TO THEIR ORIGINAL STATE. I AM NOT RESPONSIBLE FOR DAMAGED FILES.
 2. AACGain supports files in the mp4/Quicktime file format. These files
    usually have a file extension of .mp4, .m4a, or m4v. Raw AAC files
-   and Apple Lossless files are not supported. Files encoded with
-   HE-AAC/SBR can be analyzed and tagged, but their gain cannot be changed.
+   and Apple Lossless files are not supported. On files encoded with
+   HE-AAC/SBR, gain changes are made in steps of 3 dB, and /l (one
+   channel) is not supported.
 3. DRM'ed files purchased from the iTunes music store are not supported. You
    may convert these to .m4a format by burning them to a CD-ROM and importing
    them back into iTunes, or by using one of the underground methods to
@@ -88,9 +89,11 @@ a) Uses the faad2 library installed on the system instead of a patched
    copy of faad2, so aacgain builds against current faad2 releases
    (2.11, and 2.12 over FAAD3). global_gain fields are now found by
    aacgain's own bitstream parser (aac_walk.c).
-b) HE-AAC (SBR) files can now be analyzed and tagged (/s r). Gain
-   changes on them are still refused, including on files whose SBR data
-   is not signalled in the header, which were processed as plain AAC.
+b) HE-AAC (SBR, including HE-AAC v2) files are supported. Their gain
+   changes are rounded toward zero to steps of 3 dB, with a warning: most
+   of their SBR data stores energies in 3 dB steps. Before, files whose
+   SBR data was not signalled in the header were processed as plain AAC,
+   which changed the low band only.
 c) Fixed a crash when an mp4 file could not be opened.
 
 WHAT'S NEW IN VERSION 2.0
@@ -226,9 +229,16 @@ FFmpeg's copy of the standard's tables by tools/gen_huffman_tables.py.
 (aacgain 2.0 and earlier did this with patched copies of faad2's
 syntax.c and decoder.c, which tied it to faad2's internals.)
 
-Gain changes on HE-AAC files are refused, whether SBR is signalled in the
-header or only found in the stream: the SBR high band carries its own absolute energy
-levels, so changing global_gain alone would change the low band only.
+On HE-AAC files the high band is rebuilt by SBR from energies stored as
+absolute levels, so they must move with global_gain. Energies cannot go
+below 0, and most frames have bands at 0, so aacgain does not just shift
+the coded values: it decodes each SBR envelope, computes the new energies
+(clamped at 0), and re-encodes them, as time or frequency deltas, whichever
+is shorter. The new SBR data is padded to the size of its fill element, so
+every frame keeps its size and the file is still modified in place. When
+the new data does not fit, energies may move up to 2 steps from their
+targets to shorten it, and failing that the frame's high band moves by
+less than the gain; aacgain warns when this happens.
 
 mp4v2 is used to apply any gain changes needed. It does this as follows: 
 a) creates a new audio track
