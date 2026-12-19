@@ -928,8 +928,9 @@ static void program_config_element(BitReader *br)
 }
 
 /* table 4.11: fill_element() */
-static int fill_element(BitReader *br)
+static int fill_element(Walk *w)
 {
+    BitReader *br = &w->br;
     unsigned long count = get_bits(br, 4);
 
     if (count == 15)
@@ -939,7 +940,7 @@ static int fill_element(BitReader *br)
         BitReader peek = *br;
         uint32_t extension_type = get_bits(&peek, 4);
         if (extension_type == EXT_SBR_DATA || extension_type == EXT_SBR_DATA_CRC)
-            return AAC_WALK_ERR_SBR;
+            w->gd->sbr = 1;
         skip_bits(br, count * 8);
     }
     return 0;
@@ -1016,7 +1017,7 @@ int aac_walk_frame(GainDataPtr gd, const AacWalkConfig *cfg,
             program_config_element(br);
             break;
         case ID_FIL:
-            err = fill_element(br);
+            err = fill_element(&w);
             break;
         }
         if (err)

@@ -60,6 +60,7 @@ typedef struct GainData
     unsigned long samplerate;
     unsigned char channels;
     int gain_read, abort;
+    int sbr; //HE-AAC: SBR signalled in the header or found in the stream
     int analyze, use_temp, open_for_write;
     unsigned long sampleId;
     GainFixupPtr GainHead, GainTail;
