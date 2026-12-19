@@ -319,11 +319,13 @@ static int parse_mp4_file(GainDataPtr gd, ProgressCallback report_progress, int 
             fprintf(stderr, "Error: invalid file format %s, code=%d\n",
                 gd->mp4file_name, frameInfo.error);
             gd->abort = 1;
-            break;
+            return frameInfo.error;
         }
     }
 
-    return frameInfo.error;
+    //error 4 is ignored above, so it must not fail the file just because
+    //it happened on the last frame
+    return 0;
 }
 
 static void prepare_to_write(GainDataPtr gd)
