@@ -1514,6 +1514,7 @@ static uint8_t side_info(NeAACDecStruct *hDecoder, element *ele,
                          bitfile *ld, ic_stream *ics, uint8_t scal_flag)
 {
     uint8_t result;
+    GainFixupPtr gf = NULL;
 
     ics->global_gain = (uint8_t)faad_getbits(ld, 8
         DEBUGVAR(1,67,"individual_channel_stream(): global_gain"));
@@ -1521,7 +1522,6 @@ static uint8_t side_info(NeAACDecStruct *hDecoder, element *ele,
     //global_gain==0 implies silence; apply gain adjust only if global_gain is non-zero
     if (ics->global_gain)
     {
-        GainFixupPtr gf;
         gf = (GainFixupPtr)malloc(sizeof(GainFixup));
 
         theGainData->min_gain = min(theGainData->min_gain, ics->global_gain);
@@ -1551,6 +1551,7 @@ static uint8_t side_info(NeAACDecStruct *hDecoder, element *ele,
         }
         gf->sampleId = theGainData->sampleId;
         gf->orig_gain = ics->global_gain;
+        gf->sf_min = gf->sf_max = ics->global_gain;
         gf->channel = ele->channel;
         gf->next = NULL;
         if (!theGainData->GainHead)
@@ -1570,6 +1571,29 @@ static uint8_t side_info(NeAACDecStruct *hDecoder, element *ele,
 
     if ((result = scale_factor_data(hDecoder, ics, ld)) > 0)
         return result;
+
+    //record the range of the spectral scalefactors, which limits how far
+    //global_gain can be moved without making the frame invalid
+    if (gf)
+    {
+        uint8_t g, sfb;
+        for (g = 0; g < ics->num_window_groups; g++)
+        {
+            for (sfb = 0; sfb < ics->max_sfb; sfb++)
+            {
+                uint8_t cb = ics->sfb_cb[g][sfb];
+                int16_t sf;
+                if (cb == ZERO_HCB || cb == NOISE_HCB ||
+                    cb == INTENSITY_HCB || cb == INTENSITY_HCB2)
+                    continue;
+                sf = ics->scale_factors[g][sfb];
+                if (sf >= 0 && sf < gf->sf_min)
+                    gf->sf_min = (unsigned char)sf;
+                if (sf <= 255 && sf > gf->sf_max)
+                    gf->sf_max = (unsigned char)sf;
+            }
+        }
+    }
 
     if (!scal_flag)
     {

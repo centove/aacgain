@@ -446,12 +446,32 @@ static int make_gain_adjustments(GainDataPtr gd, int left, int right)
 	//cast the file handle as MP4MetaFile, so we can modify the gain
 	MP4MetaFile *mf = (MP4MetaFile *)gd->mp4File;
 
+	unsigned long clamped = 0;
+
 	//loop over all global_gain fields in the track
 	GainFixupPtr gf = gd->GainHead;
 	while (gf)
 	{
-		//compute new global_gain
-		uint8_t new_gain = gf->orig_gain + (uint8_t)((gf->channel == 0) ? left : right);
+		//compute new global_gain, saturating like mp3gain does for mp3.
+		//Every scalefactor in the frame moves with global_gain and must stay
+		//within 0..255. global_gain itself must stay at 1 or more: 0 means
+		//silence, and such a frame is never adjusted again.
+		int change = (gf->channel == 0) ? left : right;
+		int lowest = -(int)gf->sf_min;
+		if (lowest < 1 - (int)gf->orig_gain)
+			lowest = 1 - (int)gf->orig_gain;
+		int highest = 255 - (int)gf->sf_max;
+		if (change < lowest)
+		{
+			change = lowest;
+			clamped++;
+		}
+		else if (change > highest)
+		{
+			change = highest;
+			clamped++;
+		}
+		uint8_t new_gain = (uint8_t)(gf->orig_gain + change);
 
 		//update global_gain in the sample
 		mf->ModifySampleByte(gd->track, gf->sampleId, new_gain, gf->sample_offset, gf->bit_offset);
@@ -462,6 +482,12 @@ static int make_gain_adjustments(GainDataPtr gd, int left, int right)
 	}
 
 	gd->GainHead = NULL;
+
+	if (clamped)
+	{
+		fprintf(stderr, "Warning: the gain change was limited in %lu frame(s) of %s to keep\n"
+			"them valid; undo will not restore those frames exactly.\n", clamped, gd->mp4file_name);
+	}
 
 	return 0;
 }
@@ -680,7 +706,6 @@ int aac_modify_gain(AACGainHandle gh, int left, int right,
                     ProgressCallback reportProgress)
 {
 	GainDataPtr gd = (GainDataPtr)gh;
-    GainFixupPtr gf;
     int rc = 0;
 
 	if ((gd->channels != 2) && (left != right))
@@ -703,22 +728,7 @@ int aac_modify_gain(AACGainHandle gh, int left, int right,
         }
     }
 
-    //test for wrap before modifying file
-    gf = gd->GainHead;
-    while (gf)
-    {
-        if (((gf->channel == 0) && 
-            (((gf->orig_gain + left) < 0) || ((gf->orig_gain + left) > 255))) ||
-            ((gf->channel == 1) && 
-            (((gf->orig_gain + right) < 0) || ((gf->orig_gain + right) > 255))))
-        {
-            fprintf(stderr, "Error: Wrap while modifying gain.\n");
-            gd->abort = 1;
-            return -1;
-        }
-        gf = gf->next;
-    }
-
+	//gains that would leave 1..255 are clamped by make_gain_adjustments
 	prepare_to_write(gd);
 
 	make_gain_adjustments(gd, left, right);
