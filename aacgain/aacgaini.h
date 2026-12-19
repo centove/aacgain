@@ -24,6 +24,16 @@
 
 typedef double decode_t;
 
+#define ERR_NO_MEM    1000
+
+//stream parameters the bitstream walker needs (see aac_walk.h)
+typedef struct AacWalkConfig
+{
+    unsigned char object_type;  //1 = Main, 2 = LC, 4 = LTP
+    unsigned char sf_index;     //sampling frequency index, 0..11
+    unsigned short frame_length; //1024 or 960
+} AacWalkConfig;
+
 typedef struct GainFixup
 {
     struct GainFixup *next;
@@ -46,6 +56,7 @@ typedef struct GainData
     void *hDecoder;
     void* preserve_timestamp;
     int track;
+    AacWalkConfig walk_cfg;
     unsigned long samplerate;
     unsigned char channels;
     int gain_read, abort;
@@ -55,20 +66,5 @@ typedef struct GainData
     decode_t peak;
     unsigned char min_gain, max_gain;
 } GainData, *GainDataPtr;
-
-#ifdef __cplusplus
-extern "C" 
-{
-#endif
-
-extern GainDataPtr theGainData;
-
-NEAACDECAPI void* aacgainDecode(void *hDecoder,
-                                void *hInfo,
-                                unsigned char *buffer,
-                                unsigned long buffer_size);
-#ifdef __cplusplus
-}
-#endif
 
 #endif

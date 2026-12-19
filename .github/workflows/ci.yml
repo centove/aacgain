@@ -10,30 +10,48 @@ jobs:
   linux:
     name: Linux (${{ matrix.name }})
     runs-on: ubuntu-24.04
+    container: ${{ matrix.container }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: Release
+          - name: Release, system faad2
             build_type: Release
             flags: ""
-          - name: AddressSanitizer
+            cmake_args: ""
+          - name: AddressSanitizer, system faad2
             build_type: Debug
             flags: "-fsanitize=address -fno-omit-frame-pointer"
+            cmake_args: ""
+          - name: Release, bundled faad2
+            build_type: Release
+            flags: ""
+            cmake_args: "-DAACGAIN_BUNDLED_FAAD2=ON"
+          # Debian testing ships faad2 2.12, the compatibility library over FAAD3
+          - name: Debian testing, system faad2
+            build_type: Release
+            flags: ""
+            cmake_args: ""
+            container: debian:testing
     steps:
+      - name: Install build tools
+        run: |
+          SUDO=$(command -v sudo || true)
+          $SUDO apt-get update
+          $SUDO apt-get install -y --no-install-recommends \
+            autoconf automake libtool make cmake g++ pkg-config git ca-certificates python3 \
+            libfaad-dev
+          dpkg -s libfaad-dev | grep '^Version'
+
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-
-      - name: Install build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends autoconf automake libtool
 
       - name: Configure
         run: >
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          ${{ matrix.cmake_args }}
           "-DCMAKE_C_FLAGS=${{ matrix.flags }}"
           "-DCMAKE_CXX_FLAGS=${{ matrix.flags }}"
           "-DCMAKE_EXE_LINKER_FLAGS=${{ matrix.flags }}"

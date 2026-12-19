@@ -1,5 +1,5 @@
 add_executable(aacgain
-               aacgain.cpp decoder.c syntax.c MP4MetaFile.cpp)
+               aacgain.cpp aac_walk.c MP4MetaFile.cpp)
 
 target_include_directories(aacgain PRIVATE
 # Is there a better way to do this than PROJECT_SOURCE_DIR
@@ -8,12 +8,10 @@ target_include_directories(aacgain PRIVATE
                            "${PROJECT_SOURCE_DIR}/aacgain"
 			   "${PROJECT_BINARY_DIR}/3rdparty/include"
                            "${PROJECT_SOURCE_DIR}/3rdparty/mp4v2"
-                           "${PROJECT_SOURCE_DIR}/3rdparty/faad2/libfaad"
 # These two exist on UNIX but paths are needed on Windows
 # as we have no install targets for Windows
                            "${PROJECT_SOURCE_DIR}/3rdparty/mp4v2/src"
                            "${PROJECT_SOURCE_DIR}/3rdparty/mp4v2/include"
-                           "${PROJECT_SOURCE_DIR}/3rdparty/faad2/include"
 			   "${PROJECT_BINARY_DIR}/aacgain"
                           )
 target_link_libraries(aacgain PRIVATE
@@ -22,7 +20,11 @@ target_link_libraries(aacgain PRIVATE
                       faad2
                       mp4v2
                      )
-add_dependencies(aacgain faad2_proj mp4v2_proj)
+add_dependencies(aacgain mp4v2_proj)
+IF(AACGAIN_BUNDLED_FAAD2)
+add_dependencies(aacgain faad2_proj)
+target_include_directories(aacgain PRIVATE "${PROJECT_SOURCE_DIR}/3rdparty/faad2/include")
+ENDIF(AACGAIN_BUNDLED_FAAD2)
 IF(UNIX)
 target_compile_options(aacgain PRIVATE -Wall -Wextra)
 ENDIF(UNIX)

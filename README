@@ -82,6 +82,15 @@ If you have what you believe to be a valid .m4a/.mp4 file that is
 not processed correctly by aacgain, please attach it to your email.
 I do not support the original mp3gain code.
 
+CHANGES SINCE VERSION 2.0 (UNRELEASED)
+a) Uses the faad2 library installed on the system instead of a patched
+   copy of faad2, so aacgain builds against current faad2 releases
+   (2.11, and 2.12 over FAAD3). global_gain fields are now found by
+   aacgain's own bitstream parser (aac_walk.c).
+b) HE-AAC files whose SBR data is not signalled in the header are now
+   refused too, instead of being processed as plain AAC.
+c) Fixed a crash when an mp4 file could not be opened.
+
 WHAT'S NEW IN VERSION 2.0
 a) Fixed a bug where mp4 files would be silently deleted on error.
    Thanks to Sappharad for the fix. http://www.sappharad.com/
@@ -176,16 +185,26 @@ d) Uses portable versions of all library functions, and has been
 
 BUILDING
 
-aacgain builds with CMake. On Linux you also need autoconf, automake and
-libtool, which are used to build the bundled faad2 and mp4v2 libraries:
+aacgain builds with CMake and links the faad2 library (libfaad) that your
+system provides, through its public API only. Install its development
+package first: libfaad-dev on Debian and Ubuntu, faad2-devel on Fedora,
+faad2 on Arch and Homebrew. It is tested with faad2 2.11 and 2.12 (the
+compatibility library over FAAD3); note that 2.12 no longer decodes AAC
+Main and LTP files. mp4v2 is still bundled, so on Linux you also need
+autoconf, automake and libtool:
 
     git submodule update --init --recursive
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build --parallel
     for t in tests/test*.py; do python3 "$t" build/aacgain/aacgain; done
 
-The binary is build/aacgain/aacgain. GitHub Actions runs the same steps,
-plus an AddressSanitizer build, on pushes to master and on pull requests.
+To build the faad2 submodule in 3rdparty/faad2 instead of using the system
+library, configure with -DAACGAIN_BUNDLED_FAAD2=ON. Windows builds always
+do this.
+
+The binary is build/aacgain/aacgain. GitHub Actions runs the same steps
+against Ubuntu's and Debian testing's libfaad, against the bundled faad2,
+and in an AddressSanitizer build, on pushes to master and on pull requests.
 
 HOW AACGAIN WORKS
 
@@ -196,12 +215,18 @@ read and write replaygain metadata tags.
 faad2 is used to de-compress and decode the aac frames into linear 
 PCM for analysis by the replaygain algorithm.
 
-Files syntax.c and decoder.c are slightly modified versions of the
-corresponding files from faad2. The modifications allow the offsets
-and original values of the global_gain fields to be saved. Since the
-modified functions were declared static in libfaad, I am able to use
-my own modified copies of these functions without getting duplicate
-definition link errors.
+aac_walk.c is a small AAC bitstream parser of aacgain's own. It walks
+each frame far enough to find the offset and original value of every
+global_gain field, and the range of the scalefactors that move with it,
+which limits how far global_gain can be changed. It handles AAC LC, Main
+and LTP. Its Huffman tables, aac_huffman_tables.h, are generated from
+FFmpeg's copy of the standard's tables by tools/gen_huffman_tables.py.
+(aacgain 2.0 and earlier did this with patched copies of faad2's
+syntax.c and decoder.c, which tied it to faad2's internals.)
+
+HE-AAC files are refused, whether SBR is signalled in the header or only
+found in the stream: the SBR high band carries its own absolute energy
+levels, so changing global_gain alone would change the low band only.
 
 mp4v2 is used to apply any gain changes needed. It does this as follows: 
 a) creates a new audio track

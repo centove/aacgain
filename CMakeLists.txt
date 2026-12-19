@@ -1,6 +1,29 @@
 cmake_minimum_required(VERSION 3.10)
 project(aacgain VERSION 2.0.0)
 
+# aacgain uses only libfaad's public API, so by default it links the faad2
+# library the system provides. Windows has no system faad2: there, and when
+# asked for, the faad2 submodule in 3rdparty/faad2 is built instead.
+option(AACGAIN_BUNDLED_FAAD2 "Build the faad2 submodule instead of using the system libfaad" OFF)
+if(WIN32)
+  set(AACGAIN_BUNDLED_FAAD2 ON)
+endif()
+
+if(NOT AACGAIN_BUNDLED_FAAD2)
+  find_package(PkgConfig QUIET)
+  if(PKG_CONFIG_FOUND)
+    pkg_check_modules(PC_FAAD2 QUIET faad2)
+  endif()
+  find_path(FAAD2_INCLUDE_DIR neaacdec.h HINTS ${PC_FAAD2_INCLUDE_DIRS})
+  find_library(FAAD2_LIBRARY NAMES faad HINTS ${PC_FAAD2_LIBRARY_DIRS})
+  if(NOT FAAD2_INCLUDE_DIR OR NOT FAAD2_LIBRARY)
+    message(FATAL_ERROR "libfaad (faad2) was not found. Install its development "
+                        "package (libfaad-dev, faad2-devel or faad2), or configure with "
+                        "-DAACGAIN_BUNDLED_FAAD2=ON to build the faad2 submodule.")
+  endif()
+  message(STATUS "Using system libfaad: ${FAAD2_LIBRARY} ${PC_FAAD2_VERSION}")
+endif()
+
 add_subdirectory(3rdparty)
 
 add_definitions(-DHAVE_CONFIG_H -DAACGAIN)

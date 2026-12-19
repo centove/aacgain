@@ -4,6 +4,7 @@ IF(UNIX)
 include(ProcessorCount)
 ProcessorCount(N)
 
+IF(AACGAIN_BUNDLED_FAAD2)
 ExternalProject_Add(faad2_proj
                     SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/faad2"
                     CONFIGURE_COMMAND autoreconf -i && ./configure --prefix=${CMAKE_CURRENT_BINARY_DIR} --disable-shared --enable-static
@@ -11,6 +12,7 @@ ExternalProject_Add(faad2_proj
                     INSTALL_COMMAND make -j ${N} install
                     BUILD_IN_SOURCE 1
                    )
+ENDIF(AACGAIN_BUNDLED_FAAD2)
 
 ExternalProject_Add(mp4v2_proj
                     SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/mp4v2"
@@ -41,7 +43,6 @@ ExternalProject_Add(mp4v2_proj
 		   )
 ENDIF(WIN32)
 
-add_library(faad2 STATIC IMPORTED GLOBAL)
 add_library(mp4v2 STATIC IMPORTED GLOBAL)
 
 IF(UNIX)
@@ -54,5 +55,13 @@ set(FAAD_LIB_PATH "${PROJECT_SOURCE_DIR}/3rdparty/faad2/project/msvc/x64/Release
 set(MP4V2_LIB_PATH "${PROJECT_SOURCE_DIR}/3rdparty/mp4v2/mp4v2-Win/bin/x64/Release/libmp4v2.lib")
 ENDIF(WIN32)
 
+IF(AACGAIN_BUNDLED_FAAD2)
+add_library(faad2 STATIC IMPORTED GLOBAL)
 set_target_properties(faad2 PROPERTIES IMPORTED_LOCATION "${FAAD_LIB_PATH}")
+ELSE(AACGAIN_BUNDLED_FAAD2)
+add_library(faad2 UNKNOWN IMPORTED GLOBAL)
+set_target_properties(faad2 PROPERTIES
+                      IMPORTED_LOCATION "${FAAD2_LIBRARY}"
+                      INTERFACE_INCLUDE_DIRECTORIES "${FAAD2_INCLUDE_DIR}")
+ENDIF(AACGAIN_BUNDLED_FAAD2)
 set_target_properties(mp4v2 PROPERTIES IMPORTED_LOCATION "${MP4V2_LIB_PATH}")
