@@ -40,7 +40,10 @@ typedef struct GainFixup
     unsigned long sampleId;
     unsigned long sample_offset;
     unsigned char bit_offset;
-    unsigned char channel; //0=>left or mono, 1=>right
+    unsigned char channel; //0=>left or mono, 1=>right; more in multichannel files
+    //first stream of a channel pair coded jointly (M/S or intensity stereo)
+    //in this frame; the next fixup is the pair's second stream
+    unsigned char joint;
     unsigned char orig_gain;
     //smallest and largest spectral scalefactor in the frame (global_gain included).
     //All scalefactors move with global_gain and must stay within 0..255.
@@ -64,6 +67,7 @@ typedef struct GainData
     int analyze, use_temp, open_for_write;
     unsigned long sampleId;
     GainFixupPtr GainHead, GainTail;
+    unsigned long joint_frames; //access units with a jointly coded channel pair
     unsigned long sbr_units;  //access units with SBR data
     unsigned long sbr_coarse; //of those, units with 3 dB envelopes
     unsigned long sbr_bad;    //access units whose SBR data could not be parsed

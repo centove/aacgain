@@ -36,7 +36,13 @@ USAGE NOTES
    usually have a file extension of .mp4, .m4a, or m4v. Raw AAC files
    and Apple Lossless files are not supported. On files encoded with
    HE-AAC/SBR, gain changes are made in steps of 3 dB, and /l (one
-   channel) is not supported.
+   channel) is not supported. On other stereo files, /l works only when
+   the channels are coded as plain left and right. Most AAC encoders use
+   joint stereo coding (M/S or intensity stereo), which stores the sum and
+   difference of the channels; one channel of such a file can't be changed
+   without re-encoding it, so aacgain refuses, as mp3gain does for joint
+   stereo MP3 files. Files encoded with ffmpeg -aac_ms 0 -aac_is 0, or
+   faac --joint 0, can be changed one channel at a time.
 3. DRM'ed files purchased from the iTunes music store are not supported. You
    may convert these to .m4a format by burning them to a CD-ROM and importing
    them back into iTunes, or by using one of the underground methods to

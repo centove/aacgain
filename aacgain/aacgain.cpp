@@ -454,12 +454,23 @@ static void set_tag(GainDataPtr gd, rg_tag_e tag, char *value)
 	}
 }
 
+//the lowest change a channel stream can take: its scalefactors must stay at
+//0 or more, and its global_gain at 1 or more
+static int fixup_lowest(GainFixupPtr gf)
+{
+	int lowest = -(int)gf->sf_min;
+	if (lowest < 1 - (int)gf->orig_gain)
+		lowest = 1 - (int)gf->orig_gain;
+	return lowest;
+}
+
 static int make_gain_adjustments(GainDataPtr gd, int left, int right)
 {
 	//cast the file handle as MP4MetaFile, so we can modify the gain
 	MP4MetaFile *mf = (MP4MetaFile *)gd->mp4File;
 
 	unsigned long clamped = 0;
+	unsigned long last_clamped = 0; //sample ids start at 1
 
 	//loop over all global_gain fields in the track
 	GainFixupPtr gf = gd->GainHead;
@@ -469,29 +480,44 @@ static int make_gain_adjustments(GainDataPtr gd, int left, int right)
 		//Every scalefactor in the frame moves with global_gain and must stay
 		//within 0..255. global_gain itself must stay at 1 or more: 0 means
 		//silence, and such a frame is never adjusted again.
+		//The two streams of a jointly coded pair (M/S or intensity stereo)
+		//get the same change, clamped to what both can take, so that the
+		//stereo image does not change. Per-channel changes are refused for
+		//such files by aac_modify_gain.
 		int change = (gf->channel == 0) ? left : right;
-		int lowest = -(int)gf->sf_min;
-		if (lowest < 1 - (int)gf->orig_gain)
-			lowest = 1 - (int)gf->orig_gain;
+		int lowest = fixup_lowest(gf);
 		int highest = 255 - (int)gf->sf_max;
+		GainFixupPtr partner = gf->joint ? gf->next : NULL;
+		if (partner)
+		{
+			if (fixup_lowest(partner) > lowest)
+				lowest = fixup_lowest(partner);
+			if (255 - (int)partner->sf_max < highest)
+				highest = 255 - (int)partner->sf_max;
+		}
+		int wanted = change;
 		if (change < lowest)
-		{
 			change = lowest;
-			clamped++;
-		}
 		else if (change > highest)
-		{
 			change = highest;
+		//count frames, not channel streams
+		if ((change != wanted) && (gf->sampleId != last_clamped))
+		{
 			clamped++;
+			last_clamped = gf->sampleId;
 		}
-		uint8_t new_gain = (uint8_t)(gf->orig_gain + change);
 
-		//update global_gain in the sample
-		mf->ModifySampleByte(gd->track, gf->sampleId, new_gain, gf->sample_offset, gf->bit_offset);
+		for (int i = 0; i < (partner ? 2 : 1); i++)
+		{
+			uint8_t new_gain = (uint8_t)(gf->orig_gain + change);
 
-		GainFixupPtr prev = gf;
-		gf = gf->next;
-		free(prev);
+			//update global_gain in the sample
+			mf->ModifySampleByte(gd->track, gf->sampleId, new_gain, gf->sample_offset, gf->bit_offset);
+
+			GainFixupPtr prev = gf;
+			gf = gf->next;
+			free(prev);
+		}
 	}
 
 	gd->GainHead = NULL;
@@ -562,7 +588,7 @@ int aac_open(char *mp4_file_name, int use_temp, int preserve_timestamp, int trac
     gd->sbr = 0;
     gd->preserve_timestamp = pt;
     gd->GainHead = gd->GainTail = NULL;
-    gd->sbr_units = gd->sbr_coarse = gd->sbr_bad = gd->sbr_squeezed = gd->sbr_relaxed = 0;
+    gd->joint_frames = gd->sbr_units = gd->sbr_coarse = gd->sbr_bad = gd->sbr_squeezed = gd->sbr_relaxed = 0;
     gd->sbr_state = NULL;
 
     gd->mp4file_name = strdup(mp4_file_name);
@@ -873,6 +899,19 @@ int aac_modify_gain(AACGainHandle gh, int left, int right,
             gd->abort = 1;
             return rc;
         }
+    }
+
+    //With M/S stereo the two channel streams carry the sum and difference
+    //of the channels, and intensity stereo bands copy the left channel:
+    //their global_gains can't change one channel's level on its own.
+    //mp3gain refuses joint stereo MP3 files the same way.
+    if ((left != right) && gd->joint_frames && !gd->sbr)
+    {
+        fprintf(stderr, "Error: can't adjust a single channel of %s: %lu of its frames use\n"
+            "joint stereo coding (M/S or intensity stereo), which mixes the two channels.\n",
+            gd->mp4file_name, gd->joint_frames);
+        gd->abort = 1;
+        return 1;
     }
 
     //SBR rebuilds the high band from absolute energy levels, which must
