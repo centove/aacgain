@@ -665,7 +665,7 @@ static int III_dequantize_sample(real xr[SBLIMIT][SSLIMIT],int *scf,
   {
     int i;
     
-    for(i=(&xr[SBLIMIT][0]-xrpnt)>>1;i>0;i--) {
+    for(i=(SBLIMIT*SSLIMIT)>>1;i>0;i--) {
       *xrpnt++ = 0.0;
       *xrpnt++ = 0.0;
     }
@@ -1002,7 +1002,7 @@ static int III_dequantize_sample(real xr[SBLIMIT][SSLIMIT],int *scf,
 	/* 
      * zero part
      */
-    for(i=(&xr[SBLIMIT][0]-xrpnt)>>1;i;i--) {
+    for(i=(SBLIMIT*SSLIMIT)>>1;i;i--) {
       *xrpnt++ = 0.0;
       *xrpnt++ = 0.0;
     }
@@ -1706,6 +1706,7 @@ int do_layer3( PMPSTR mp,int *pcm_point)
       }
     }
   }
+  (void)clip; /* the clip count isn't used: mp3gain measures the peak itself */
   
   return 0;
 }

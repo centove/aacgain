@@ -694,7 +694,6 @@ int changeGain(char *filename AACGAIN_ARG(AACGainHandle aacH), int leftgainchang
   int gr;
   unsigned char gain;
   int bitridx;
-  int freqidx;
   long bytesinframe;
   int sideinfo_len;
   int mpegver;
@@ -824,7 +823,6 @@ int changeGain(char *filename AACGAIN_ARG(AACGainHandle aacH), int leftgainchang
 				}
 				else {
 					mpegver = (curframe[1] >> 3) & 0x03;
-					freqidx = (curframe[2] >> 2) & 0x03;
 
 					bytesinframe = arrbytesinframe[bitridx] + ((curframe[2] >> 1) & 0x01);
 
@@ -858,7 +856,6 @@ int changeGain(char *filename AACGAIN_ARG(AACGainHandle aacH), int leftgainchang
 			if (ok) {
 				mpegver = (curframe[1] >> 3) & 0x03;
 				crcflag = curframe[1] & 0x01;
-				freqidx = (curframe[2] >> 2) & 0x03;
 
 				bytesinframe = arrbytesinframe[bitridx] + ((curframe[2] >> 1) & 0x01);
 				mode = (curframe[3] >> 6) & 0x03;
@@ -881,7 +878,7 @@ int changeGain(char *filename AACGAIN_ARG(AACGainHandle aacH), int leftgainchang
 						skipBits(3); /* private bits */
 
 					skipBits(nchan*4); /* scfsi[ch][band] */
-					for (gr = 0; gr < 2; gr++)
+					for (gr = 0; gr < 2; gr++) {
 						for (ch = 0; ch < nchan; ch++) {
 							skipBits(21);
 							gain = peek8Bits();
@@ -900,6 +897,7 @@ int changeGain(char *filename AACGAIN_ARG(AACGainHandle aacH), int leftgainchang
 							set8Bits(gain);
 							skipBits(38);
 						}
+					}
 						if (!crcflag) {
 							if (nchan == 1)
 								crcWriteHeader(23,(char*)curframe);
@@ -992,7 +990,8 @@ int changeGain(char *filename AACGAIN_ARG(AACGainHandle aacH), int leftgainchang
 	fflush(stderr);
 	fflush(stdout);
 	if (UsingTemp) {
-		while (fillBuffer(0));
+		while (fillBuffer(0))
+			; /* copy the rest of the file */
         fflush(outf);
 #ifdef WIN32
         outlength = _filelength(_fileno(outf));
@@ -1225,6 +1224,7 @@ int queryUserForClipping(char * argv_mainloop,int intGainChange)
 static
 void showVersion(char *progname) {
 #ifdef AACGAIN
+	(void)progname;
 	fprintf(stderr,"aacgain version %s, derived from mp3gain version %s\n",AACGAIN_VERSION,MP3GAIN_VERSION);
 #else
 	fprintf(stderr,"%s version %s\n",progname,MP3GAIN_VERSION);
@@ -1416,7 +1416,6 @@ int main(int argc, char **argv) {
 	MPSTR mp;
 	unsigned long ok;
 	int mode;
-	int crcflag;
 	unsigned char *Xingcheck;
 	unsigned long frame;
 	int nchan;
@@ -2088,9 +2087,9 @@ int main(int argc, char **argv) {
 		  }
 		  else {
 #ifdef AACGAIN
-            if (!aacH)
+			if (!aacH)
 #endif
-    			InitMP3(&mp);
+				InitMP3(&mp);
 			if (tagInfo[mainloop].recalc == 0) {
 				maxsample = tagInfo[mainloop].trackPeak * 32768.0;
 				maxgain = tagInfo[mainloop].maxGain;
@@ -2255,7 +2254,6 @@ int main(int argc, char **argv) {
 							}
 							else {
 								mpegver = (curframe[1] >> 3) & 0x03;
-								crcflag = curframe[1] & 0x01;
 								freqidx = (curframe[2] >> 2) & 0x03;
 
 								bytesinframe = arrbytesinframe[bitridx] + ((curframe[2] >> 1) & 0x01);
@@ -2454,9 +2452,9 @@ int main(int argc, char **argv) {
 			}
 			
 #ifdef AACGAIN
-            if (!aacH)
+			if (!aacH)
 #endif
-    			ExitMP3(&mp);
+				ExitMP3(&mp);
 			fflush(stderr);
 			fflush(stdout);
 			if (inf)

@@ -51,6 +51,7 @@ jobs:
         run: >
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DAACGAIN_WERROR=ON
           ${{ matrix.cmake_args }}
           "-DCMAKE_C_FLAGS=${{ matrix.flags }}"
           "-DCMAKE_CXX_FLAGS=${{ matrix.flags }}"

@@ -9,6 +9,10 @@ if(WIN32)
   set(AACGAIN_BUNDLED_FAAD2 ON)
 endif()
 
+# Turn compiler warnings in aacgain's own code into errors. CI builds with
+# this on, so that the build stays free of warnings.
+option(AACGAIN_WERROR "Treat compiler warnings in aacgain's own sources as errors" OFF)
+
 if(NOT AACGAIN_BUNDLED_FAAD2)
   find_package(PkgConfig QUIET)
   if(PKG_CONFIG_FOUND)
