@@ -88,9 +88,19 @@ struct ID3v2FrameStruct {
 	unsigned char *data;				/* pointer to data, excluding header */
 };
 
+/* frame ids are not NUL-terminated */
+#if defined(__has_attribute)
+#if __has_attribute(nonstring)
+#define ID3_NONSTRING __attribute__((nonstring))
+#endif
+#endif
+#ifndef ID3_NONSTRING
+#define ID3_NONSTRING
+#endif
+
 struct upgrade_id3v22_struct {
-	char id_v22[3];
-	char id_new[4];
+	char id_v22[3] ID3_NONSTRING;
+	char id_new[4] ID3_NONSTRING;
 };
 
 static const struct upgrade_id3v22_struct upgrade_id3v22_table[] = {
