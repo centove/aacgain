@@ -38,6 +38,7 @@ extern int gSuccess;
 
 void DoError( char * localerrstr, MMRESULT localerrnum )
 {
+    (void)localerrnum;
 #ifndef asWIN32DLL
     gSuccess = 0;
 	fprintf(stdout, "%s", localerrstr);

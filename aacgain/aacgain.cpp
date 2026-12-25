@@ -82,7 +82,7 @@ typedef struct
 } PreserveTimestamp, *PreserveTimestampPtr;
 
 //used to suppress bogus error messages from mp4lib
-static void mp4v2_lib_message_func(MP4LogLevel loglevel, const char* fmt, va_list ap)
+static void mp4v2_lib_message_func(MP4LogLevel /*loglevel*/, const char* fmt, va_list ap)
 {
 	char buf[512];
 	vsnprintf(buf, sizeof(buf), fmt, ap);
@@ -153,7 +153,7 @@ static MP4FileHandle mp4_open_ro(GainDataPtr gd, char *mp4_file_name)
 	return fh;
 }
 
-static void mp4_open_rw(GainDataPtr gd, char *mp4_file_name)
+static void mp4_open_rw(GainDataPtr gd)
 {
 	static const char *msg = "Unable to open file %s for writing.\n";
 	gd->mp4File = MP4Modify(gd->temp_name, 0);
@@ -392,7 +392,7 @@ static void prepare_to_write(GainDataPtr gd)
 			remove(gd->temp_name);
 			exit(1);
 		}
-		mp4_open_rw(gd, gd->temp_name);
+		mp4_open_rw(gd);
 	}
     gd->open_for_write = 1;
 }
