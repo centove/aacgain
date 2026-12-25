@@ -52,3 +52,4 @@ build
 **/*.vcxproj*
 **/*.sln*
 .vs
+__pycache__/

@@ -383,6 +383,7 @@ typedef struct Walk
     unsigned char *out;           /* the access unit, when rewriting */
     int squeeze;                  /* energies may move this many steps to save bits */
     int relax;                    /* move the high band this many steps less */
+    int joint;                    /* a channel pair is coded jointly (M/S or intensity) */
 } Walk;
 
 static uint32_t aac_walk_sample_rate(const AacWalkConfig *cfg)
@@ -829,6 +830,7 @@ static GainFixupPtr add_gain_fixup(Walk *w, unsigned long pos, uint8_t global_ga
     gf->orig_gain = global_gain;
     gf->sf_min = gf->sf_max = global_gain;
     gf->channel = channel;
+    gf->joint = 0;
     gf->next = NULL;
     if (!gd->GainHead)
         gd->GainHead = gd->GainTail = gf;
@@ -838,7 +840,8 @@ static GainFixupPtr add_gain_fixup(Walk *w, unsigned long pos, uint8_t global_ga
 }
 
 /* table 4.50: individual_channel_stream() */
-static int individual_channel_stream(Walk *w, Ics *ics, int common_window, uint8_t channel)
+static int individual_channel_stream(Walk *w, Ics *ics, int common_window, uint8_t channel,
+                                     GainFixupPtr *fixup)
 {
     BitReader *br = &w->br;
     unsigned long gain_pos = br->pos;
@@ -865,6 +868,8 @@ static int individual_channel_stream(Walk *w, Ics *ics, int common_window, uint8
         if (!gf)
             return ERR_NO_MEM;
     }
+    if (fixup)
+        *fixup = gf;
 
     if ((err = scale_factor_data(w, ics, global_gain, gf)) != 0)
         return err;
@@ -893,7 +898,45 @@ static int single_channel_element(Walk *w, uint8_t channel)
     Ics ics;
 
     get_bits(&w->br, 4); /* element_instance_tag */
-    return individual_channel_stream(w, &ics, 0, channel);
+    return individual_channel_stream(w, &ics, 0, channel, NULL);
+}
+
+/* Whether the two channel streams of a pair are coded jointly in any band:
+** with M/S stereo they carry the sum and difference of the channels, and
+** an intensity stereo band of the second channel is the first channel's
+** band scaled by a position that doesn't move with global_gain. Either way,
+** the two global_gains don't set the levels of the left and right channels
+** on their own, and changing one but not the other changes the stereo
+** image. Bands where both streams are zero, and noise (PNS) bands, whose
+** energy each channel carries itself, are not joint. */
+static int pair_is_joint(const Ics *ics1, const Ics *ics2, uint8_t ms_mask_present,
+                         uint8_t ms_used[MAX_WINDOW_GROUPS][MAX_SFB])
+{
+    uint8_t g, sfb;
+
+    for (g = 0; g < ics1->num_window_groups; g++)
+    {
+        for (sfb = 0; sfb < ics1->max_sfb; sfb++)
+        {
+            uint8_t cb1 = ics1->sfb_cb[g][sfb];
+            uint8_t cb2 = ics2->sfb_cb[g][sfb];
+
+            if (cb2 == INTENSITY_HCB || cb2 == INTENSITY_HCB2)
+            {
+                /* the band is a copy of the first channel's */
+                if (cb1 != ZERO_HCB)
+                    return 1;
+                continue;
+            }
+            if (cb1 == NOISE_HCB || cb2 == NOISE_HCB)
+                continue;
+            if (cb1 == ZERO_HCB && cb2 == ZERO_HCB)
+                continue;
+            if (ms_mask_present == 2 || (ms_mask_present == 1 && ms_used[g][sfb]))
+                return 1;
+        }
+    }
+    return 0;
 }
 
 /* table 4.5: channel_pair_element() */
@@ -901,6 +944,9 @@ static int channel_pair_element(Walk *w, uint8_t channel)
 {
     BitReader *br = &w->br;
     Ics ics1, ics2;
+    GainFixupPtr gf1 = NULL, gf2 = NULL;
+    uint8_t ms_used[MAX_WINDOW_GROUPS][MAX_SFB];
+    uint8_t ms_mask_present = 0;
     int common_window;
     int err;
 
@@ -908,25 +954,36 @@ static int channel_pair_element(Walk *w, uint8_t channel)
     common_window = (int)get_bits(br, 1);
     if (common_window)
     {
-        uint8_t ms_mask_present;
-
         if ((err = ics_info(w, &ics1, 1)) != 0)
             return err;
         ms_mask_present = (uint8_t)get_bits(br, 2);
         if (ms_mask_present == 3)
             return AAC_WALK_ERR_SYNTAX;
         if (ms_mask_present == 1)
-            skip_bits(br, (unsigned long)ics1.num_window_groups * ics1.max_sfb);
+        {
+            uint8_t g, sfb;
+
+            for (g = 0; g < ics1.num_window_groups; g++)
+                for (sfb = 0; sfb < ics1.max_sfb; sfb++)
+                    ms_used[g][sfb] = (uint8_t)get_bits(br, 1);
+        }
         memcpy(&ics2, &ics1, sizeof(Ics));
     }
 
-    /* Both channel streams are tagged with the element's first channel, as
-    ** aacgain always has. With M/S or intensity stereo the two streams are
-    ** not left and right, so adjusting them separately would change the
-    ** stereo image rather than one channel's level. */
-    if ((err = individual_channel_stream(w, &ics1, common_window, channel)) != 0)
+    if ((err = individual_channel_stream(w, &ics1, common_window, channel, &gf1)) != 0)
         return err;
-    return individual_channel_stream(w, &ics2, common_window, channel);
+    if ((err = individual_channel_stream(w, &ics2, common_window, (uint8_t)(channel + 1), &gf2)) != 0)
+        return err;
+
+    /* intensity stereo and M/S need a common window */
+    if (common_window && pair_is_joint(&ics1, &ics2, ms_mask_present, ms_used))
+    {
+        w->joint = 1;
+        /* keep the pair's levels together when a change is clamped */
+        if (gf1 && gf2)
+            gf1->joint = 1;
+    }
+    return 0;
 }
 
 /* table 4.15: data_stream_element() */
@@ -2334,6 +2391,7 @@ static int walk_frame(GainDataPtr gd, const AacWalkConfig *cfg,
     w.gd = gd;
     w.cfg = cfg;
     w.sf_error = 0;
+    w.joint = 0;
     w.last_element_id = -1;
     w.last_element = 0;
     w.sbr = &sbr;
@@ -2395,6 +2453,8 @@ static int walk_frame(GainDataPtr gd, const AacWalkConfig *cfg,
 
     if (rewrite)
         return sbr.bad ? AAC_WALK_ERR_SBR : 0;
+    if (w.joint)
+        gd->joint_frames++;
     if (sbr.bad)
         gd->sbr_bad++;
     else if (sbr.present)
@@ -2437,7 +2497,7 @@ void aac_walk_free(GainDataPtr gd)
         gd->GainHead = next;
     }
     gd->GainTail = NULL;
-    gd->sbr_units = gd->sbr_coarse = gd->sbr_bad = 0;
+    gd->joint_frames = gd->sbr_units = gd->sbr_coarse = gd->sbr_bad = 0;
     free(gd->sbr_state);
     gd->sbr_state = NULL;
 }
