@@ -1,0 +1,3 @@
+# Leave git data and the default CMake build directory out of the source package
+tar-ignore
+tar-ignore = "aacgain*/build"

@@ -1,0 +1,35 @@
+#!/usr/bin/make -f
+
+include /usr/share/dpkg/architecture.mk
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+MP4V2 = 3rdparty/mp4v2
+
+%:
+	dh $@ --buildsystem=cmake
+
+# aacgain itself has no autotools files, and its CMake build runs autoreconf
+# on the bundled mp4v2.
+override_dh_autoreconf override_dh_autoreconf_clean:
+
+override_dh_auto_configure:
+	@test -f $(MP4V2)/configure.ac || { \
+	  echo "error: $(MP4V2) is empty; run: git submodule update --init $(MP4V2)" >&2; \
+	  exit 1; }
+	dh_auto_configure -- \
+	  -DAACGAIN_3RDPARTY_FLAGS="$(shell dpkg-buildflags --get CXXFLAGS) $(shell dpkg-buildflags --get CPPFLAGS)"
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	set -e; for t in tests/test*.py; do \
+	  echo "== $$t"; \
+	  PYTHONDONTWRITEBYTECODE=1 python3 "$$t" obj-$(DEB_HOST_GNU_TYPE)/aacgain/aacgain; \
+	done
+endif
+
+# mp4v2 is built inside its source directory, so objects from an earlier
+# build, perhaps made with other compiler flags, have to go.
+override_dh_auto_clean:
+	dh_auto_clean
+	[ ! -f $(MP4V2)/config.status ] || $(MAKE) -C $(MP4V2) distclean

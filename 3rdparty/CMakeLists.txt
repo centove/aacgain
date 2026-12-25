@@ -14,7 +14,9 @@ else()
   set(SUBMAKE make -j ${N})
 endif()
 set(AUTORECONF autoreconf -fi --warnings=none)
-set(QUIET_FLAGS "CFLAGS=-O2 -w" "CXXFLAGS=-O2 -w")
+# Extra compiler flags for them, such as a distribution's hardening flags.
+set(AACGAIN_3RDPARTY_FLAGS "" CACHE STRING "Extra compiler flags for the bundled third-party libraries")
+set(QUIET_FLAGS "CFLAGS=-O2 -w ${AACGAIN_3RDPARTY_FLAGS}" "CXXFLAGS=-O2 -w ${AACGAIN_3RDPARTY_FLAGS}")
 
 IF(AACGAIN_BUNDLED_FAAD2)
 ExternalProject_Add(faad2_proj
