@@ -111,7 +111,8 @@ typedef signed int      Int32_t;
 #define MAX_dB            120.          // Table entries for 0...MAX_dB (normal max. values are 70...80 dB)
 
 #define MAX_ORDER               (BUTTER_ORDER > YULE_ORDER ? BUTTER_ORDER : YULE_ORDER)
-#define MAX_SAMPLES_PER_WINDOW  (size_t) (MAX_SAMP_FREQ * RMS_WINDOW_TIME + 1)      // max. Samples per Time slice
+#define MAX_SAMPLES_PER_WINDOW  (96000 * 50 / 1000 + 1)     // max. Samples per Time slice: MAX_SAMP_FREQ * RMS_WINDOW_TIME + 1,
+                                                            // as an integer constant so that the buffers below have a fixed size
 #define PINK_REF                64.82 //298640883795                              // calibration value
 
 Float_t          linprebuf [MAX_ORDER * 2];
@@ -132,8 +133,9 @@ double           lsum;
 double           rsum;
 int              freqindex;
 int              first;
-static Uint32_t  A [(size_t)(STEPS_per_dB * MAX_dB)];
-static Uint32_t  B [(size_t)(STEPS_per_dB * MAX_dB)];
+#define ANALYZE_TABLE_SIZE (100 * 120)                       // STEPS_per_dB * MAX_dB, as an integer constant
+static Uint32_t  A [ANALYZE_TABLE_SIZE];
+static Uint32_t  B [ANALYZE_TABLE_SIZE];
 
 // for each filter:
 // [0] 48 kHz, [1] 44.1 kHz, [2] 32 kHz, [3] 24 kHz, [4] 22050 Hz, [5] 16 kHz, [6] 12 kHz, [7] is 11025 Hz, [8] 8 kHz

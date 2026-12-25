@@ -97,13 +97,17 @@ static int ReadMP3Lyrics3v2Tag ( FILE *fp, unsigned char **tagbuff, unsigned lon
     
     taglen = 128 + Lyrics3GetNumber6(T.Length) + sizeof(T);
     
-    *tag_offset -= taglen;
     if (*tagbuff != NULL) {
         free(*tagbuff);
     }
     *tagbuff = (unsigned char *)malloc(taglen);
-    fseek(fp,*tag_offset,SEEK_SET);
-    fread(*tagbuff,1,taglen,fp);
+    if ( fseek (fp, *tag_offset - taglen, SEEK_SET) ||
+         fread (*tagbuff, 1, taglen, fp) != (size_t)taglen ) {
+        free(*tagbuff);
+        *tagbuff = NULL;
+        return 0;
+    }
+    *tag_offset -= taglen;
 	*tagSize = taglen;
     return 1;
 }
@@ -143,7 +147,6 @@ int ReadMP3APETag ( FILE *fp,  struct MP3GainTagInfo *info, struct APETagStruct 
 {
     unsigned long               vsize;
     unsigned long               isize;
-    unsigned long               flags;
 	unsigned long				remaining;
     char*                       buff;
     char*                       p;
@@ -154,7 +157,6 @@ int ReadMP3APETag ( FILE *fp,  struct MP3GainTagInfo *info, struct APETagStruct 
     unsigned long               TagLen;
     unsigned long               TagCount;
     unsigned long               origTagCount, otherFieldsCount;
-    unsigned long               curFieldNum;
     unsigned long               Ver;
     char*                       name;
     int                         is_info;
@@ -191,11 +193,10 @@ int ReadMP3APETag ( FILE *fp,  struct MP3GainTagInfo *info, struct APETagStruct 
 
 
     end = buff + TagLen - sizeof (T);
-	curFieldNum = 0;
     for ( p = buff; p < end && TagCount--; ) {
 		if (end - p < 8) break;
         vsize = Read_LE_Uint32 (p); p += 4;
-        flags = Read_LE_Uint32 (p); p += 4;
+        p += 4; /* item flags */
 
 		remaining = (unsigned long) (end - p);
         isize = strlen_max (p, remaining);
@@ -285,12 +286,13 @@ int ReadMP3APETag ( FILE *fp,  struct MP3GainTagInfo *info, struct APETagStruct 
 	(*apeTag)->originalTagSize = TagLen;
 
     if ( Read_LE_Uint32 (T.Flags) & (1<<31) ) {  // Tag contains header
-        *tag_offset -= sizeof (T);
-
-		fseek (fp, *tag_offset, SEEK_SET);
-		fread (&((*apeTag)->header),1,sizeof(T),fp);
-		(*apeTag)->haveHeader = !0;
-		(*apeTag)->originalTagSize += sizeof(T);
+        /* if the header can't be read, the tag is handled as if it had none */
+		if ( !fseek (fp, *tag_offset - sizeof (T), SEEK_SET) &&
+		     fread (&((*apeTag)->header), 1, sizeof (T), fp) == sizeof (T) ) {
+			*tag_offset -= sizeof (T);
+			(*apeTag)->haveHeader = !0;
+			(*apeTag)->originalTagSize += sizeof(T);
+		}
 	}
 
     if (otherFieldsCount != origTagCount) {

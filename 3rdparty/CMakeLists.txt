@@ -4,21 +4,33 @@ IF(UNIX)
 include(ProcessorCount)
 ProcessorCount(N)
 
+# The third-party libraries are built quietly: their own warnings, and the
+# autotools' notes about their build scripts, aren't aacgain's to fix.
+# With a Makefile generator, $(MAKE) shares the outer make's job slots;
+# other generators run make with one job per processor.
+if(CMAKE_GENERATOR MATCHES "Makefiles")
+  set(SUBMAKE "$(MAKE)")
+else()
+  set(SUBMAKE make -j ${N})
+endif()
+set(AUTORECONF autoreconf -fi --warnings=none)
+set(QUIET_FLAGS "CFLAGS=-O2 -w" "CXXFLAGS=-O2 -w")
+
 IF(AACGAIN_BUNDLED_FAAD2)
 ExternalProject_Add(faad2_proj
                     SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/faad2"
-                    CONFIGURE_COMMAND autoreconf -i && ./configure --prefix=${CMAKE_CURRENT_BINARY_DIR} --disable-shared --enable-static
-                    BUILD_COMMAND make -j ${N}
-                    INSTALL_COMMAND make -j ${N} install
+                    CONFIGURE_COMMAND ${AUTORECONF} && ./configure --prefix=${CMAKE_CURRENT_BINARY_DIR} --disable-shared --enable-static ${QUIET_FLAGS}
+                    BUILD_COMMAND ${SUBMAKE}
+                    INSTALL_COMMAND ${SUBMAKE} install LIBTOOLFLAGS=--quiet
                     BUILD_IN_SOURCE 1
                    )
 ENDIF(AACGAIN_BUNDLED_FAAD2)
 
 ExternalProject_Add(mp4v2_proj
                     SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/mp4v2"
-                    CONFIGURE_COMMAND autoreconf -i && ./configure --prefix=${CMAKE_CURRENT_BINARY_DIR} --disable-shared --enable-static
-                    BUILD_COMMAND make -j ${N}
-                    INSTALL_COMMAND make -j ${N} install
+                    CONFIGURE_COMMAND ${AUTORECONF} && ./configure --prefix=${CMAKE_CURRENT_BINARY_DIR} --disable-shared --enable-static ${QUIET_FLAGS}
+                    BUILD_COMMAND ${SUBMAKE}
+                    INSTALL_COMMAND ${SUBMAKE} install LIBTOOLFLAGS=--quiet
                     BUILD_IN_SOURCE 1
                    )
 

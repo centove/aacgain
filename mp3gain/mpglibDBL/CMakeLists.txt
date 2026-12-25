@@ -8,4 +8,7 @@ add_library(mpglib
            )
 IF(UNIX)
 target_compile_options(mpglib PRIVATE -Wall -Wextra)
+IF(AACGAIN_WERROR)
+target_compile_options(mpglib PRIVATE -Werror)
+ENDIF(AACGAIN_WERROR)
 ENDIF(UNIX)
