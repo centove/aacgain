@@ -1,0 +1,19 @@
+Building the aacgain package
+============================
+
+mp4v2 is built from the 3rdparty/mp4v2 git submodule and linked statically,
+as in aacgain's normal build. faad2 comes from the system (libfaad-dev), so the faad2 submodule is not needed.
+
+    sudo apt install build-essential devscripts equivs
+    git submodule update --init 3rdparty/mp4v2
+    sudo mk-build-deps --install --remove debian/control
+    dpkg-buildpackage -us -uc -b
+
+The package is written to the parent directory. Install it with:
+
+    sudo apt install ../aacgain_*.deb
+
+The build runs the test suite. The libraries the package depends on come
+from the release it is built on, so build it on the release it is for.
+
+For a new version, add an entry to debian/changelog (dch -v <version>).

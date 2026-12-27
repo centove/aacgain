@@ -53,3 +53,6 @@ build
 **/*.sln*
 .vs
 __pycache__/
+
+# Debian package build dir
+obj-*/

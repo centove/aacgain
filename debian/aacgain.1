@@ -1,0 +1,150 @@
+.TH AACGAIN 1 "2026-12-25" "aacgain 2.0.0" "User Commands"
+.SH NAME
+aacgain \- lossless volume normalizer for AAC and MP3 files
+.SH SYNOPSIS
+.B aacgain
+.RI [ options ]
+.I infile
+.RI [ "infile 2" " ...]"
+.SH DESCRIPTION
+.B aacgain
+analyzes the loudness of AAC (.mp4, .m4a, .m4v) and MP3 files with the
+ReplayGain algorithm and can adjust them to a common volume. It changes the
+gain values stored in the audio frames, without encoding the audio again.
+It is a version of
+.B mp3gain
+with AAC support, and takes the same options.
+.PP
+With no option that changes the gain, the files are only analyzed. The results
+are stored as tags in the files, unless
+.B \-s s
+is given.
+.PP
+Raw AAC and Apple Lossless files are not supported.
+.SH OPTIONS
+.TP
+.B \-v
+Show the version number.
+.TP
+.BI \-g " i"
+Apply gain
+.I i
+without doing any analysis.
+.TP
+.BI "\-l 0 " i
+Apply gain
+.I i
+to channel 0 (left) without doing any analysis. Works only for stereo files,
+not joint stereo.
+.TP
+.BI "\-l 1 " i
+Apply gain
+.I i
+to channel 1 (right).
+.TP
+.B \-e
+Skip album analysis, even if multiple files are listed.
+.TP
+.B \-r
+Apply track gain automatically: all files are set to equal loudness.
+.TP
+.B \-k
+Automatically lower track or album gain so that the audio does not clip.
+.TP
+.B \-a
+Apply album gain automatically. The files are taken to be from the same album:
+one gain change is applied to all of them, so their loudness relative to each
+other stays the same.
+.TP
+.BI \-i " i"
+Use track index
+.I i
+(default 0, the first audio track in the file).
+.TP
+.BI \-m " i"
+Modify the suggested gain by the integer
+.IR i .
+.TP
+.BI \-d " n"
+Modify the suggested dB gain by the floating-point number
+.IR n .
+.TP
+.B \-c
+Ignore the clipping warning when applying gain. Without this option, the
+program stops and asks before it applies a gain change to a file that might
+clip.
+.TP
+.B \-o
+Write the output as a tab-delimited list.
+.TP
+.B \-t
+Write modified data to a temporary file, then replace the original, instead of
+modifying the original in place. A temporary file is always used for AAC files.
+.TP
+.B \-q
+Quiet mode: no status messages.
+.TP
+.B \-p
+Preserve the original file timestamp.
+.TP
+.B \-x
+Only find the maximum amplitude of the file.
+.TP
+.B \-f
+Assume that the input file is an MPEG 2 Layer III file. Ignored for AAC files.
+.TP
+.BR \-? ", " \-h
+Show the list of options.
+.TP
+.B \-s c
+Only check stored tag information.
+.TP
+.B \-s d
+Delete stored tag information.
+.TP
+.B \-s s
+Skip stored tag information: do not read or write tags.
+.TP
+.B \-s r
+Force re-calculation: do not read tag information.
+.TP
+.B \-s i
+Use ID3v2 tags for MP3 gain information.
+.TP
+.B \-s a
+Use APE tags for MP3 gain information (default).
+.TP
+.B \-u
+Undo changes, based on stored tag information.
+.TP
+.B \-w
+Wrap the gain change if the result would be above 255 or below 0. MP3 only.
+.PP
+If both
+.B \-r
+and
+.B \-a
+are given, only the second one works.
+.SH EXAMPLES
+Analyze a file without changing its volume:
+.PP
+.RS
+.B aacgain song.m4a
+.RE
+.PP
+Set all files to the same loudness, without clipping:
+.PP
+.RS
+.B aacgain \-r \-k *.m4a
+.RE
+.SH NOTES
+Back up your files first.
+.B \-u
+restores an AAC file to a functionally equivalent state, but not to one that is
+bit-for-bit identical to the original.
+.PP
+Gain changes to HE-AAC files are made in steps of 3 dB, and
+.B \-l
+is not supported for them.
+.SH SEE ALSO
+/usr/share/doc/aacgain/

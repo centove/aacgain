@@ -1,0 +1,30 @@
+Source: aacgain
+Section: sound
+Priority: optional
+Maintainer: centove <centove@users.noreply.github.com>
+Build-Depends: autoconf,
+               automake,
+               cmake,
+               debhelper-compat (= 13),
+               libfaad-dev,
+               libtool,
+               pkgconf,
+               python3:any <!nocheck>
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: https://github.com/centove/aacgain
+Vcs-Git: https://github.com/centove/aacgain.git
+Vcs-Browser: https://github.com/centove/aacgain
+
+Package: aacgain
+Architecture: any
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Description: lossless volume normalizer for AAC and MP3 files
+ aacgain analyzes how loud AAC (MP4, M4A, QuickTime) and MP3 files sound to
+ the human ear, using the ReplayGain algorithm, and adjusts them to a common
+ volume. It changes the gain values stored in the audio frames, so the audio
+ is not decoded and encoded again and there is no loss of quality.
+ .
+ It is based on mp3gain and takes the same command line options. Gain can be
+ calculated per track or per album, and AAC and MP3 files can be mixed in the
+ same album. HE-AAC files are supported; raw AAC and Apple Lossless are not.
